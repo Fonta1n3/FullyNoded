@@ -55,12 +55,18 @@ manual steps) and hardware/air-gapped signing.
 
 - `node.sh` runs one build at a time on the regtest ports (`18443`/`18444`), each with its
   own data in `$FNUI_WORK/<build>` (default `$TMPDIR/fnui`). It creates an RPC user `fntest`
-  with a random password in `$FNUI_WORK/fntest.secret`. `FNUI_FNS_RPCAUTH=1` also lets
+  with a random password in `fntest.secret`. `FNUI_FNS_RPCAUTH=1` also lets
   FN-Server's RPC user in, for testing its scanner on regtest.
+- Secrets (`fntest.secret`, `rpcauth.fntest`, `applock.secret`) live in
+  `~/Library/Application Support/FullyNoded-UITests` (or `$FNUI_SECRETS`), not in
+  `$FNUI_WORK`: macOS purges `$TMPDIR` of files unused for a few days, and a purged secret
+  meant a new password that every simulator's saved Regtest node then rejected ("rpc
+  credentials are incorrect"). Chains, builds and logs stay in `$FNUI_WORK`. Secrets an
+  older version left there are moved over on the next run (`secrets.sh`).
 - `run.sh` passes settings to the tests as `TEST_RUNNER_*` environment variables (nothing
   secret is in the scheme or the repo): the RPC password, the node's data folder (for the
   recovery test), a folder shared by the two simulators (payjoin invoice), and the app
-  password if `$FNUI_WORK/applock.secret` exists (for a simulator whose app has a lock).
+  password if `applock.secret` exists (for a simulator whose app has a lock).
 - Simulators share the Mac's network and home folder. In simulator builds each Fully Noded
   keeps its Tor data in `~/.tor_tmp-<simulator UDID>`, and the launch argument
   `-simTorPortOffset 10` moves its Tor ports, so two can run at once (`run.sh` adds it for

@@ -44,6 +44,9 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
     
     private var labelField: UITextField!
     private var labelButton: UIButton!
+    /// The label being typed, nil when not editing. Rows are rebuilt on every reload, so the
+    /// field itself can't hold it: a reload mid-edit would put the old label back and save that.
+    private var labelDraft: String?
     private var cellHeights = [IndexPath: CGFloat]()
     /// Stored signers (with seed words) whose fingerprint appears in this wallet's descriptors.
     private var walletSigners: [(label: String, xfp: String, signer: SignerStruct)] = []
@@ -562,17 +565,10 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
                 showAlert(vc: self, title: "", message: "There was an error saving your new wallet label.")
                 return
             }
-            if UserDefaults.standard.object(forKey: "walletName") as? String == wallet.name {
-                activeWallet { wallet in
-                    guard let wallet else { return }
-                    self.wallet = wallet
-                }
-                DispatchQueue.main.async {
-                    NotificationCenter.default.post(name: .updateWalletLabel, object: nil)
-                }
-            } else {
-                updateLocalWallet()
-            }
+            updateLocalWallet()
+            // The active wallet view re-reads the active wallet, so this is harmless when the
+            // renamed wallet isn't the active one.
+            NotificationCenter.default.post(name: .updateWalletLabel, object: nil)
             SuccessView.toast("Wallet label updated", in: self)
         }
     }
@@ -588,12 +584,18 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
     }
     
     @objc func updateLabelAction() {
+        let typed = (labelDraft ?? labelField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        labelDraft = nil
         disableLabelField()
-        guard let newLabel = labelField.text, newLabel != "" else { return }
-        updateLabel(newLabel)
+        guard !typed.isEmpty, typed != wallet.label else {
+            labelField.text = wallet.label
+            return
+        }
+        updateLabel(typed)
     }
     
     private func enableLabelField() {
+        if labelDraft == nil { labelDraft = labelField.text ?? wallet.label }
         labelButton.setTitle("save", for: .normal)
         labelButton.removeTarget(self, action: #selector(startEditingLabel), for: .touchUpInside)
         labelButton.addTarget(self, action: #selector(updateLabelAction), for: .touchUpInside)
@@ -611,6 +613,10 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
     
     @objc func startEditingLabel() {
         enableLabelField()
+    }
+    
+    @objc private func labelFieldChanged(_ field: UITextField) {
+        labelDraft = field.text
     }
     
     private func exportItem(_ item: Any) {
@@ -749,18 +755,23 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
     
     private func labelContent() -> UIView {
         let field = UITextField()
-        field.text = wallet.label
+        field.text = labelDraft ?? wallet.label
         field.textColor = Cypher.text
         field.isUserInteractionEnabled = false
         field.returnKeyType = .done
         field.delegate = self
         field.borderStyle = .none
+        field.addTarget(self, action: #selector(labelFieldChanged(_:)), for: .editingChanged)
         labelField = field
         
         let button = UIButton(type: .system)
         button.setTitle("edit", for: .normal)
         button.addTarget(self, action: #selector(startEditingLabel), for: .touchUpInside)
         labelButton = button
+        if labelDraft != nil {
+            // Rebuilt mid-edit: stay in edit mode once the row is on screen.
+            DispatchQueue.main.async { [weak self] in self?.enableLabelField() }
+        }
         
         let row = UIStackView(arrangedSubviews: [field, button])
         row.axis = .horizontal

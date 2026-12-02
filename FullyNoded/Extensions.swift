@@ -254,6 +254,8 @@ public extension Notification.Name {
     static let refreshWallet = Notification.Name(rawValue: "refreshWallet")
     /// Tor finished bootstrapping (posted on the main queue).
     static let torConnected = Notification.Name(rawValue: "torConnected")
+    /// FiatConverter started or finished fetching the exchange rate (posted on the main queue).
+    static let fxRateChanged = Notification.Name(rawValue: "fxRateChanged")
     static let addColdCard = Notification.Name(rawValue: "addColdcard")
     static let importWallet = Notification.Name(rawValue: "importWallet")
     static let broadcastTxn = Notification.Name(rawValue: "broadcastTxn")

@@ -118,7 +118,7 @@ extension FNUI {
     func unlockIfNeeded() {
         guard elements("> locked_").firstMatch.waitForExistence(timeout: 4) else { return }
         guard let password = FNUIEnv.value("FNUI_APP_PASSWORD") else {
-            XCTFail("The app is locked: set FNUI_APP_PASSWORD (regtest/run.sh reads $FNUI_WORK/applock.secret).")
+            XCTFail("The app is locked: set FNUI_APP_PASSWORD (regtest/run.sh reads applock.secret, see regtest/secrets.sh).")
             return
         }
         type(password, into: "app password")
@@ -145,7 +145,16 @@ extension FNUI {
             backs += 1
         }
         _ = tab.waitForExistence(timeout: 15)
-        press(tab)
+        // A tap while the node tab is still loading (slow on the iPhone SE) can be lost, which
+        // left the test on the node tab: tap until the wallet tab is the selected one.
+        for _ in 0..<4 {
+            press(tab)
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline {
+                if tab.isSelected { return }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
     }
 
     /// The Create Wallet screen: the empty state's button, or + while a wallet is active (a tap

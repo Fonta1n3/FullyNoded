@@ -40,6 +40,14 @@ class ActiveWalletViewController: UIViewController {
     
     private let walletTable = UITableView(frame: .zero, style: .grouped)
     private let fxRateLabel = UILabel()
+    /// "updated 3 min ago", or why the last fetch failed.
+    private let fxUpdatedLabel = UILabel()
+    /// Keeps "updated … ago" current while the view is on screen.
+    private var fxUpdatedTimer: Timer?
+    /// The currency the transactions' origin rates were loaded in: a change needs a reload.
+    private var loadedCurrency = FiatConverter.currency
+    /// The user tapped refresh (or something asked for one): fetch the rate even if it's fresh.
+    private var forceFxRefresh = false
     private let actionRow = UIStackView()
     
     override func viewDidLoad() {
@@ -54,9 +62,8 @@ class ActiveWalletViewController: UIViewController {
         walletTable.dataSource = self
         NotificationCenter.default.addObserver(self, selector: #selector(broadcast(_:)), name: .broadcastTxn, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(signPsbt(_:)), name: .signPsbt, object: nil)
-        if let savedRate = UserDefaults.standard.object(forKey: "fxRate") as? Double {
-            fxRate = savedRate
-        }
+        fxRate = FiatConverter.savedRate
+        NotificationCenter.default.addObserver(self, selector: #selector(fxRateChanged), name: .fxRateChanged, object: nil)
         applyTheme()
         setNotifications()
         sectionZeroLoaded = false
@@ -79,7 +86,17 @@ class ActiveWalletViewController: UIViewController {
         navigationItem.rightBarButtonItems = [backup]
         
         fxRateLabel.text = " "
-        
+        fxUpdatedLabel.text = " "
+        // Tapping the rate opens Settings ▸ Exchange rate (connectivity check, endpoints).
+        let fxColumn = UIStackView(arrangedSubviews: [fxRateLabel, fxUpdatedLabel])
+        fxColumn.axis = .vertical
+        fxColumn.spacing = 2
+        fxColumn.isUserInteractionEnabled = true
+        fxColumn.isAccessibilityElement = true
+        fxColumn.accessibilityTraits = .button
+        fxColumn.accessibilityLabel = "Exchange rate settings"
+        fxColumn.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(openFxSettings)))
+
         actionRow.distribution = .fillEqually
         actionRow.spacing = 8
         for (title, action) in [("Invoice", #selector(invoiceAction(_:))),
@@ -95,7 +112,7 @@ class ActiveWalletViewController: UIViewController {
         }
         
         changesBanner.isHidden = true
-        let column = UIStackView(arrangedSubviews: [fxRateLabel, changesBanner, walletTable, actionRow])
+        let column = UIStackView(arrangedSubviews: [fxColumn, changesBanner, walletTable, actionRow])
         column.axis = .vertical
         column.spacing = 8
         column.translatesAutoresizingMaskIntoConstraints = false
@@ -129,7 +146,12 @@ class ActiveWalletViewController: UIViewController {
         fxRateLabel.font = WalletTheme.mono(11, weight: .medium)
         fxRateLabel.textColor = WalletTheme.dim
         fxRateLabel.textAlignment = .center
-        
+        fxUpdatedLabel.font = WalletTheme.mono(10)
+        fxUpdatedLabel.textColor = WalletTheme.dim
+        fxUpdatedLabel.textAlignment = .center
+        fxUpdatedLabel.adjustsFontSizeToFitWidth = true
+        fxUpdatedLabel.minimumScaleFactor = 0.8
+
         walletTable.backgroundColor = WalletTheme.bg
         walletTable.separatorStyle = .none
         walletTable.indicatorStyle = .white
@@ -170,18 +192,37 @@ class ActiveWalletViewController: UIViewController {
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        fxRate = UserDefaults.standard.object(forKey: "fxRate") as? Double
-        
-        if let fxRate = fxRate {
-            fxRateLabel.text = fxRate.exchangeRate
+        fxRate = FiatConverter.savedRate
+        updateFxLabels()
+        fxUpdatedTimer?.invalidate()
+        fxUpdatedTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.updateFxLabels()
         }
-        
+        // Settings may have changed the currency while this view was covered.
+        if !initialLoad && loadedCurrency != FiatConverter.currency {
+            refreshAll()
+        }
+
         if initialLoad {
             initialLoad = false
             loadTable()
+        } else {
+            // Catches a rename made anywhere while this view was covered.
+            updateLabel()
         }
     }
     
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        fxUpdatedTimer?.invalidate()
+        fxUpdatedTimer = nil
+    }
+
+    @objc private func openFxSettings() {
+        impact()
+        navigationController?.pushViewController(FxRateSettingsViewController(), animated: true)
+    }
+
     @objc func getWalletDetail(_ sender: Any) {
         if let _ = wallet?.id {
             DispatchQueue.main.async { [weak self] in
@@ -254,8 +295,8 @@ class ActiveWalletViewController: UIViewController {
     
     @objc func updateLabel() {
         activeWallet { [weak self] wallet in
-            guard let self = self, let wallet = wallet else { return }
-                        
+            guard let self = self, let wallet = wallet, wallet.label != self.walletLabel else { return }
+            
             self.walletLabel = wallet.label
             
             DispatchQueue.main.async {
@@ -369,6 +410,7 @@ class ActiveWalletViewController: UIViewController {
     }
     
     private func loadTable() {
+        loadedCurrency = FiatConverter.currency
         addNavBarSpinner()
         sectionZeroLoaded = false
         walletLabel = ""
@@ -814,33 +856,69 @@ class ActiveWalletViewController: UIViewController {
     }
     
     @objc func refreshWallet() {
+        forceFxRefresh = true
         refreshAll()
     }
-    
+
+    /// After each wallet load: a fresh rate when the user refreshed, otherwise the saved one unless
+    /// it's over a minute old (Tor connecting just fetched it at launch). The answer arrives
+    /// through `.fxRateChanged`; the saved rate is applied right away.
     private func getFxRate() {
         removeSpinner()
-        let fiatCurrency = UserDefaults.standard.object(forKey: "currency") as? String ?? "USD"
-        
-        FiatConverter.sharedInstance.getFxRate(currency: fiatCurrency) { [weak self] rate in
-            guard let self = self else { return }
-            
-            guard let rate = rate else {
-                reloadTable()
-                return
-            }
-            
-            self.fxRate = rate
-            UserDefaults.standard.setValue(rate, forKey: "fxRate")
-            self.recordOriginRates(rate, currency: fiatCurrency)
-            
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                
-                self.fxRateLabel.text = rate.exchangeRate
-                self.updateFiatBalance()
-                walletTable.reloadData()
-            }
+        let maxAge: TimeInterval = forceFxRefresh ? 0 : 60
+        forceFxRefresh = false
+        applyRate(FiatConverter.savedRate)
+        FiatConverter.sharedInstance.refresh(maxAge: maxAge)
+    }
+
+    /// FiatConverter started or finished a fetch.
+    @objc private func fxRateChanged() {
+        guard !FiatConverter.sharedInstance.isRefreshing else {
+            updateFxLabels()
+            return
         }
+        if loadedCurrency != FiatConverter.currency {
+            // Origin rates and gains were loaded in the old currency.
+            if viewIfLoaded?.window != nil, !initialLoad { refreshAll() }
+            return
+        }
+        applyRate(FiatConverter.savedRate)
+    }
+
+    private func applyRate(_ rate: Double?) {
+        fxRate = rate
+        // Only a rate from the last few minutes passes for "the rate when the payment arrived".
+        if let rate = rate, let updated = FiatConverter.lastUpdated, Date().timeIntervalSince(updated) < 10 * 60 {
+            recordOriginRates(rate, currency: loadedCurrency)
+        }
+        updateFiatBalance()
+        updateFxLabels()
+        walletTable.reloadData()
+    }
+
+    /// The rate, and under it when it was fetched (or that the last fetch failed).
+    private func updateFxLabels() {
+        let converter = FiatConverter.sharedInstance
+        fxRateLabel.text = fxRate?.exchangeRate ?? "no exchange rate"
+
+        var parts: [String] = []
+        if let updated = FiatConverter.lastUpdated, fxRate != nil {
+            parts.append("updated " + Self.relativeTime(updated))
+        }
+        if converter.isRefreshing {
+            parts.append("updating…")
+        } else if converter.lastError != nil {
+            parts.append("update failed, tap for details")
+        }
+        fxUpdatedLabel.text = parts.isEmpty ? " " : parts.joined(separator: " · ")
+        fxUpdatedLabel.textColor = converter.lastError != nil && !converter.isRefreshing ? WalletTheme.danger : WalletTheme.dim
+    }
+
+    static func relativeTime(_ date: Date) -> String {
+        if Date().timeIntervalSince(date) < 60 { return "just now" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: date, relativeTo: Date())
     }
     
     /// Gain/loss is measured from the exchange rate when a payment happened. Sends made in the app
@@ -882,7 +960,10 @@ class ActiveWalletViewController: UIViewController {
     }
     
     private func updateFiatBalance() {
-        guard let balance = onchainBalance, let rate = fxRate else { return }
+        guard let balance = onchainBalance, let rate = fxRate else {
+            onchainBalanceFiat = ""
+            return
+        }
         onchainBalanceFiat = round(balance * rate).fiatString
     }
     

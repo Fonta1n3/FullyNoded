@@ -33,10 +33,8 @@ class NodelessTableViewController: UITableViewController, UIDocumentPickerDelega
         tableView.register(BitcoinAddressCell.self, forCellReuseIdentifier: "BitcoinCell")
         setupTableHeader()
         
-        let currency = UserDefaults.standard.object(forKey: "currency") as? String ?? "USD"
-        FiatConverter.sharedInstance.getFxRate(currency: currency) { fxRate in
-            UserDefaults.standard.set(fxRate, forKey: "fxRate")
-        }
+        // Saves it only when the fetch works (this used to clear the saved rate on a failure).
+        FiatConverter.sharedInstance.refresh(maxAge: 60)
     }
     
     override func viewDidAppear(_ animated: Bool) {

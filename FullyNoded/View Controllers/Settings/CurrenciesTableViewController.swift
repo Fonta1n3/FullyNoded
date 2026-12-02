@@ -61,33 +61,27 @@ class CurrenciesTableViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         let currencyDict = currencies[indexPath.row]
         
-        for key in currencyDict.keys {
-            UserDefaults.standard.set(key, forKey: "currency")
-            updateFxRate(currency: key)
-        }
+        guard let key = currencyDict.keys.first, key != FiatConverter.currency else { return }
+        UserDefaults.standard.set(key, forKey: "currency")
+        // The saved rate is in the old currency: never show it under the new one.
+        FiatConverter.clearSavedRate()
+        tableView.reloadData()
+        updateFxRate(currency: key)
     }
-    
+
+    /// The active wallet listens for `.fxRateChanged` and reloads in the new currency itself.
     func updateFxRate(currency: String) {
         showActivity("fetching fx rate...")
-        
-        FiatConverter.sharedInstance.getFxRate(currency: currency) { [weak self] fxRate in
+
+        FiatConverter.sharedInstance.refresh { [weak self] fxRate in
             guard let self = self else { return }
-            
+
             hideActivity()
-            
-            guard let fxRate = fxRate else {
-                showAlert(vc: self, title: "", message: "There was an error fetching the exchange rate for \(currency).")
+
+            guard fxRate != nil else {
+                let reason = FiatConverter.sharedInstance.lastError.map { "\n\n\($0)" } ?? ""
+                showAlert(vc: self, title: "", message: "There was an error fetching the exchange rate for \(currency). Settings ▸ Exchange rate can check the connection or switch endpoints.\(reason)")
                 return
-            }
-            
-            UserDefaults.standard.setValue(fxRate, forKey: "fxRate")
-            
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                
-                tableView.reloadData()
-                
-                showAlert(vc: self, title: "", message: "You need to tap the refresh button on the active wallet view to update the balance currency.")
             }
         }
     }

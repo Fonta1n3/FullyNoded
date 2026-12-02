@@ -11,11 +11,13 @@
 #   node.sh <build> deletewallet <name>   unload a wallet and delete its files (recovery tests)
 #
 # Each build keeps its own data in $FNUI_WORK/<build> (default $TMPDIR/fnui). The RPC user
-# "fntest" gets a random password on first use, in $FNUI_WORK/fntest.secret (never printed);
-# run.sh passes it to the tests. FNUI_FNS_RPCAUTH=1 also copies FN-Server's rpcauth lines from
+# "fntest" gets a random password on first use, kept outside $FNUI_WORK so macOS's purge of
+# $TMPDIR can't change it (secrets.sh: ~/Library/Application Support/FullyNoded-UITests, or
+# $FNUI_SECRETS). Never printed; run.sh passes it to the tests. FNUI_FNS_RPCAUTH=1 also copies FN-Server's rpcauth lines from
 # your bitcoin.conf, so FN-Server can scan this regtest node for silent payments.
 set -e
 WORK=${FNUI_WORK:-${TMPDIR%/}/fnui}; mkdir -p $WORK; chmod 700 $WORK
+source ${0:A:h}/secrets.sh
 
 builds() {
   for d in $HOME/.fullynoded/BitcoinCore/bitcoin-*(N/) $HOME/.fullynoded/BitcoinKnots/bitcoin-*(N/); do
@@ -35,13 +37,13 @@ B=$(builds | awk -v n=$NAME '$1==n {print $2}')
 D=$WORK/$NAME
 
 secret() {
-  [[ -f $WORK/fntest.secret ]] && return
-  python3 - "$WORK" <<'PY'
+  [[ -f "$SECRETS/fntest.secret" && -f "$SECRETS/rpcauth.fntest" ]] && return
+  python3 - "$SECRETS" <<'PY'
 import secrets,hmac,hashlib,os,sys
 w=sys.argv[1]; pw=secrets.token_urlsafe(24); salt=secrets.token_hex(16)
 h=hmac.new(salt.encode(),pw.encode(),hashlib.sha256).hexdigest()
 open(f"{w}/fntest.secret","w").write(pw); os.chmod(f"{w}/fntest.secret",0o600)
-open(f"{w}/rpcauth.fntest","w").write(f"rpcauth=fntest:{salt}${h}\n")
+open(f"{w}/rpcauth.fntest","w").write(f"rpcauth=fntest:{salt}${h}\n"); os.chmod(f"{w}/rpcauth.fntest",0o600)
 PY
 }
 
@@ -49,7 +51,7 @@ conf() {
   secret; mkdir -p $D
   { echo "regtest=1"; echo "[regtest]"; echo "server=1"; echo "rpcbind=127.0.0.1"; echo "rpcallowip=127.0.0.1"
     echo "rpcport=18443"; echo "port=18444"; echo "listen=0"; echo "fallbackfee=0.0001"; echo "txindex=1"; echo "debug=rpc"
-    cat $WORK/rpcauth.fntest
+    cat "$SECRETS/rpcauth.fntest"
     if [[ $FNUI_FNS_RPCAUTH == 1 ]]; then grep "^rpcauth=FullyNoded-Server:" "$HOME/Library/Application Support/Bitcoin/bitcoin.conf" || true; fi
   } > $D/bitcoin.conf; chmod 600 $D/bitcoin.conf
 }

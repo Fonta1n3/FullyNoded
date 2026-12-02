@@ -39,8 +39,8 @@ class Currencies {
         "TWD": "NT$"
     ]
 
-    /// The currencies mempool.space's onion has prices for (exchange rates only ever come from
-    /// onion services, see FiatConverter).
+    /// The currencies every price source has (mempool.space's onion has only these; Bisq's price
+    /// nodes have many more). Exchange rates only ever come from onion services, see FiatConverter.
     static let currenciesWithCircle:[[String:String]] = [
         ["USD": "dollarsign.circle"],
         ["GBP": "sterlingsign.circle"],
@@ -51,11 +51,13 @@ class Currencies {
         ["JPY": "yensign.circle"]
     ]
 
-    /// A currency picked before the list was cut to these has no rate any more: back to USD.
+    /// A currency picked before the list was cut to these has no rate any more: back to USD, and
+    /// the saved rate (in the old currency) goes too, or it would be shown as dollars.
     static func dropUnsupportedSelection() {
         let defaults = UserDefaults.standard
         if let currency = defaults.string(forKey: "currency"), !codes.contains(currency) {
             defaults.set("USD", forKey: "currency")
+            FiatConverter.clearSavedRate()
         }
     }
 }

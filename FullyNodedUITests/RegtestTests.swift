@@ -143,7 +143,9 @@ final class RegtestTests: XCTestCase {
         fn.require("Block map of", timeout: 30, "Loading the block map")
         fn.app.swipeUp()
         fn.step(txid, timeout: 30)
-        fn.require("> INPUTS", timeout: 20, "Opening the transaction")
+        // The top of the transaction screen: "> INPUTS" is below the fold on an iPhone SE, and a
+        // table header off screen isn't in the accessibility tree yet. "from " below checks them.
+        fn.require("Copy txid", timeout: 20, "Opening the transaction")
         let vin = try node.decode(txid)["vin"] as? [[String: Any]]
         let parent = try XCTUnwrap(vin?.first?["txid"] as? String)
 

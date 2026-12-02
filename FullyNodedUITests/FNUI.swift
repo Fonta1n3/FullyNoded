@@ -168,14 +168,22 @@ struct FNUI {
         settings.terminate()
         settings.launch()
         let search = settings.searchFields.firstMatch
-        if search.waitForExistence(timeout: 5) {
-            search.tap()
+        if search.waitForExistence(timeout: 5), focus(search, in: settings) {
             search.typeText("Fully Noded")
         }
         let app = settings.staticTexts.matching(NSPredicate(format: "label == %@", "Fully Noded")).element(boundBy: 0)
         if !app.waitForExistence(timeout: 5) {
             // Older layouts list apps at the bottom of the root page.
             for _ in 0..<12 where !app.exists { settings.swipeUp() }
+        }
+        if !app.exists {
+            // iOS 18 and later list them under Settings → Apps.
+            let apps = settings.staticTexts.matching(NSPredicate(format: "label == %@", "Apps")).firstMatch
+            for _ in 0..<12 where !apps.isHittable { settings.swipeDown() }
+            if apps.isHittable {
+                apps.tap()
+                for _ in 0..<12 where !app.waitForExistence(timeout: 1) || !app.isHittable { settings.swipeUp() }
+            }
         }
         guard app.exists else { return false }
         app.tap()
@@ -191,6 +199,22 @@ struct FNUI {
         if allowed { allow.tap() }
         settings.terminate()
         return allowed
+    }
+
+    /// Taps `field` until it has keyboard focus. Settings, just launched, can take the first tap
+    /// before its search field is ready: typing then fails the whole test ("Neither element nor
+    /// any descendant has keyboard focus"), which XCTest can't catch. False if it never got
+    /// focus, so the caller scrolls instead of typing.
+    private static func focus(_ field: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<3 {
+            if field.isHittable { field.tap() }
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline {
+                if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return true }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+        return false
     }
 
     /// Answers a system alert (notifications, camera…) if one is up.

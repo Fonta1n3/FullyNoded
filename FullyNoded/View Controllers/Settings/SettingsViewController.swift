@@ -13,14 +13,14 @@ import Foundation
 class SettingsViewController: UIViewController, UITableViewDelegate, UITableViewDataSource {
 
     private enum Row {
-        case nodes, wallets, security, esplora, currency, appIcon
+        case nodes, wallets, security, esplora, fxRate, currency, appIcon
     }
 
     private let sections: [(title: String, rows: [Row])] = [
         ("> NODES", [.nodes]),
         ("> WALLETS", [.wallets]),
         ("> SECURITY", [.security]),
-        ("> SERVERS", [.esplora]),
+        ("> SERVERS", [.esplora, .fxRate]),
         ("> DISPLAY", [.currency, .appIcon])
     ]
 
@@ -150,6 +150,20 @@ class SettingsViewController: UIViewController, UITableViewDelegate, UITableView
                            subtitle: isCustom ? "Your onion · \(EsploraSettingsViewController.name(network))"
                                               : "mempool.space onion · \(EsploraSettingsViewController.name(network))")
 
+        case .fxRate:
+            let converter = FiatConverter.sharedInstance
+            var subtitle = (FiatConverter.savedRate.map { $0.exchangeRate + " · " } ?? "")
+                + (FiatConverter.rateSource ?? FiatConverter.preferredSource).name
+            if let updated = FiatConverter.lastUpdated, FiatConverter.savedRate != nil {
+                subtitle += " · updated " + ActiveWalletViewController.relativeTime(updated)
+            }
+            let failed = converter.lastError != nil && !converter.isRefreshing
+            cell.configure(icon: "arrow.left.arrow.right.circle",
+                           title: "Exchange rate",
+                           subtitle: failed ? subtitle + " · last update failed" : subtitle,
+                           value: failed ? "!" : nil,
+                           valueIsWarning: failed)
+
         case .currency:
             let currency = UserDefaults.standard.object(forKey: "currency") as? String ?? "USD"
             let symbol = Currencies.currenciesWithCircle.compactMap { $0[currency] }.first ?? "dollarsign.circle"
@@ -190,6 +204,8 @@ class SettingsViewController: UIViewController, UITableViewDelegate, UITableView
             navigationController?.pushViewController(SecurityCenterViewController(), animated: true)
         case .esplora:
             navigationController?.pushViewController(EsploraSettingsViewController(), animated: true)
+        case .fxRate:
+            navigationController?.pushViewController(FxRateSettingsViewController(), animated: true)
         case .currency:
             navigationController?.pushViewController(CurrenciesTableViewController(style: .plain), animated: true)
         case .appIcon:
@@ -347,6 +363,287 @@ final class EsploraSettingsViewController: UIViewController, UITextFieldDelegate
         EsploraAPI.setCustomBase(nil, network: network)
         field.text = nil
         showCurrent()
+    }
+}
+
+// MARK: - Exchange rate
+
+/// Settings ▸ Exchange rate: the current rate, where and when it came from, a connectivity check
+/// of every price source, and the choice of preferred source (the others are asked if it fails).
+final class FxRateSettingsViewController: UIViewController {
+    override var hidesBottomBarWhenPushed: Bool { get { true } set {} }
+
+    private let rateLabel = UILabel()
+    private let rateDetail = UILabel()
+    private let refreshButton = UIButton(type: .system)
+
+    private let checkButton = UIButton(type: .system)
+    private let checkResults = UIStackView()
+
+    /// One per source, in `FiatConverter.sources` order.
+    private var sourceButtons: [UIButton] = []
+
+    private var timer: Timer?
+    /// Bumped by each check, so a slow answer from an earlier one is dropped.
+    private var checkGeneration = 0
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.title = "Exchange rate"
+
+        // Rate
+        rateLabel.font = WalletTheme.mono(22, weight: .bold)
+        rateLabel.textColor = WalletTheme.Tint.settings.text
+        rateLabel.adjustsFontSizeToFitWidth = true
+        rateDetail.font = WalletTheme.mono(12)
+        rateDetail.numberOfLines = 0
+        refreshButton.configuration = WalletTheme.buttonConfiguration(title: "Refresh now", systemImage: "arrow.clockwise", filled: true, tint: .settings)
+        refreshButton.addTarget(self, action: #selector(refreshAction), for: .touchUpInside)
+        let rateCard = WalletTheme.cardView([rateLabel, rateDetail, refreshButton], tint: .settings)
+
+        // Connectivity
+        checkButton.configuration = WalletTheme.buttonConfiguration(title: "Run connectivity check", systemImage: "antenna.radiowaves.left.and.right", filled: false, tint: .settings)
+        checkButton.addTarget(self, action: #selector(checkAction), for: .touchUpInside)
+        checkResults.axis = .vertical
+        checkResults.spacing = 8
+        let checkIntro = Self.label("Asks every source for the \(FiatConverter.currency) price over Tor, and shows how long each took.", size: 12, color: WalletTheme.dim)
+        let checkCard = WalletTheme.cardView([checkIntro, checkResults, checkButton], tint: .settings)
+
+        // Sources
+        for (index, _) in FiatConverter.sources.enumerated() {
+            let button = UIButton(type: .system)
+            button.contentHorizontalAlignment = .leading
+            button.tag = index
+            button.addTarget(self, action: #selector(sourceAction(_:)), for: .touchUpInside)
+            sourceButtons.append(button)
+        }
+        let sourceIntro = Self.label("Asked first. If it doesn't answer, the others are asked in turn.", size: 12, color: WalletTheme.dim)
+        let sourceCard = WalletTheme.cardView([sourceIntro] + sourceButtons, tint: .settings)
+
+        let note = Self.label("Only onion services: price servers are never reached through a Tor exit. The rate is fetched when Tor connects (at launch and when the app returns to the foreground), when you refresh the wallet, and when you change the fiat currency.", size: 11, color: WalletTheme.dim)
+
+        let stack = UIStackView(arrangedSubviews: [
+            WalletTheme.caption("> RATE · \(FiatConverter.currency)", tint: .settings), rateCard,
+            WalletTheme.caption("> CONNECTIVITY", tint: .settings), checkCard,
+            WalletTheme.caption("> PREFERRED SOURCE", tint: .settings), sourceCard,
+            note
+        ])
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.setCustomSpacing(20, after: rateCard)
+        stack.setCustomSpacing(20, after: checkCard)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        view.addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 16),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16)
+        ])
+
+        WalletTheme.apply(to: self, tint: .settings)
+        NotificationCenter.default.addObserver(self, selector: #selector(showRate), name: .fxRateChanged, object: nil)
+        showRate()
+        showSources()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.showRate() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private static func label(_ text: String, size: CGFloat, color: UIColor) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.font = WalletTheme.mono(size)
+        label.textColor = color
+        label.numberOfLines = 0
+        return label
+    }
+
+    // MARK: Rate
+
+    @objc private func showRate() {
+        let converter = FiatConverter.sharedInstance
+        rateLabel.text = FiatConverter.savedRate?.exchangeRate ?? "no rate yet"
+        var lines: [String] = []
+        if let source = FiatConverter.rateSource, FiatConverter.savedRate != nil {
+            lines.append("From \(source.name)")
+        }
+        if let updated = FiatConverter.lastUpdated, FiatConverter.savedRate != nil {
+            let time = DateFormatter.localizedString(from: updated, dateStyle: .none, timeStyle: .short)
+            lines.append("Updated \(ActiveWalletViewController.relativeTime(updated)) (\(time))")
+        }
+        var color = WalletTheme.dim
+        if converter.isRefreshing {
+            lines.append("Updating…")
+        } else if let error = converter.lastError {
+            lines.append("Last update failed, no source answered:\n\(error)")
+            color = WalletTheme.danger
+        } else if let skipped = converter.preferredFailure {
+            lines.append("Your preferred source didn't answer: \(skipped)")
+            color = WalletTheme.pending
+        }
+        rateDetail.text = lines.isEmpty ? " " : lines.joined(separator: "\n")
+        rateDetail.textColor = color
+        refreshButton.isEnabled = !converter.isRefreshing
+    }
+
+    @objc private func refreshAction() {
+        impact()
+        FiatConverter.sharedInstance.refresh()
+    }
+
+    // MARK: Connectivity check
+
+    private enum Mark {
+        case ok, failed, waiting
+        var symbol: String {
+            switch self {
+            case .ok: return "checkmark.circle.fill"
+            case .failed: return "xmark.octagon.fill"
+            case .waiting: return "ellipsis.circle"
+            }
+        }
+        var color: UIColor {
+            switch self {
+            case .ok: return WalletTheme.Tint.settings.accent
+            case .failed: return WalletTheme.danger
+            case .waiting: return WalletTheme.dim
+            }
+        }
+    }
+
+    private func resultRow(_ mark: Mark, _ title: String, _ detail: String) -> UIView {
+        let icon = UIImageView(image: UIImage(systemName: mark.symbol))
+        icon.tintColor = mark.color
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        let text = Self.label("", size: 12, color: WalletTheme.Tint.settings.text)
+        let attributed = NSMutableAttributedString(string: title, attributes: [.font: WalletTheme.mono(12, weight: .semibold)])
+        attributed.append(NSAttributedString(string: "\n" + detail, attributes: [.font: WalletTheme.mono(11), .foregroundColor: WalletTheme.dim]))
+        text.attributedText = attributed
+        let row = UIStackView(arrangedSubviews: [icon, text])
+        row.spacing = 8
+        row.alignment = .firstBaseline
+        return row
+    }
+
+    @objc private func checkAction() {
+        impact()
+        checkGeneration += 1
+        let generation = checkGeneration
+        checkButton.isEnabled = false
+        checkResults.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        let torText: String
+        let torMark: Mark
+        switch TorClient.sharedInstance.state {
+        case .connected: torText = "connected"; torMark = .ok
+        case .started: torText = "still connecting (the check waits for it)"; torMark = .waiting
+        case .stopped: torText = "asleep (app was in the background)"; torMark = .failed
+        case .none: torText = "not started"; torMark = .failed
+        }
+        var torRow = resultRow(torMark, "Tor", torText)
+        checkResults.addArrangedSubview(torRow)
+
+        // Every source at once, the preferred one listed first.
+        let sources = FiatConverter.orderedSources
+        var rows: [UIView] = sources.map { resultRow(.waiting, $0.name, "asking for the \(FiatConverter.currency) price…") }
+        rows.forEach { checkResults.addArrangedSubview($0) }
+
+        var remaining = sources.count
+        for (index, source) in sources.enumerated() {
+            FiatConverter.sharedInstance.check(source) { [weak self] result in
+                guard let self = self, generation == self.checkGeneration else { return }
+                if result.torConnected, torMark != .ok, torRow.superview != nil {
+                    torRow = self.replace(torRow, with: self.resultRow(.ok, "Tor", "connected"))
+                }
+                rows[index] = self.replace(rows[index], with: self.resultView(for: result, source: source))
+                remaining -= 1
+                if remaining == 0 { self.checkButton.isEnabled = true }
+            }
+        }
+    }
+
+    private func replace(_ old: UIView, with new: UIView) -> UIView {
+        guard let position = checkResults.arrangedSubviews.firstIndex(of: old) else { return old }
+        old.removeFromSuperview()
+        checkResults.insertArrangedSubview(new, at: position)
+        return new
+    }
+
+    private func resultView(for result: FiatConverter.CheckResult, source: FiatConverter.Source) -> UIView {
+        var details: [String] = []
+        let mark: Mark
+        switch result.outcome {
+        case .success(let rate):
+            mark = .ok
+            let symbol = Currencies.symbols[FiatConverter.currency] ?? ""
+            details.append("\(symbol)\(rate.withCommas) / btc")
+        case .failure(let message):
+            mark = .failed
+            details.append(message)
+        }
+        var timing: [String] = []
+        if let status = result.httpStatus { timing.append("HTTP \(status)") }
+        if let latency = result.latency { timing.append(String(format: "%.1f s", latency)) }
+        if let priceTime = result.priceTime { timing.append("priced \(ActiveWalletViewController.relativeTime(priceTime))") }
+        if !timing.isEmpty { details.append(timing.joined(separator: " · ")) }
+        details.append(source.shortHost)
+        return resultRow(mark, source.name, details.joined(separator: "\n"))
+    }
+
+    // MARK: Preferred source
+
+    private func showSources() {
+        let preferred = FiatConverter.preferredSource.id
+        for (index, source) in FiatConverter.sources.enumerated() {
+            let selected = source.id == preferred
+            var config = UIButton.Configuration.plain()
+            config.title = source.name
+            config.subtitle = source.detail
+            config.image = UIImage(systemName: selected ? "largecircle.fill.circle" : "circle")
+            config.imagePadding = 10
+            config.titleAlignment = .leading
+            config.baseForegroundColor = selected ? WalletTheme.Tint.settings.accent : WalletTheme.Tint.settings.text
+            config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                var attributes = attributes
+                attributes.font = WalletTheme.mono(14, weight: selected ? .bold : .regular)
+                return attributes
+            }
+            config.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                var attributes = attributes
+                attributes.font = WalletTheme.mono(11)
+                attributes.foregroundColor = WalletTheme.dim
+                return attributes
+            }
+            sourceButtons[index].configuration = config
+            sourceButtons[index].accessibilityTraits = selected ? [.button, .selected] : .button
+        }
+    }
+
+    @objc private func sourceAction(_ sender: UIButton) {
+        let source = FiatConverter.sources[sender.tag]
+        guard source.id != FiatConverter.preferredSource.id else { return }
+        impact()
+        FiatConverter.preferredSource = source
+        showSources()
+        FiatConverter.sharedInstance.refresh()
     }
 }
 

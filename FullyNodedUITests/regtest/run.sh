@@ -7,11 +7,12 @@
 #
 # Devices: any booted or bootable simulator, e.g. "iPhone 15 Pro", "iPhone SE (3rd generation)".
 # Settings it passes to the tests (TEST_RUNNER_ prefix, see FNUI.swift):
-#   FNUI_RPC_PASSWORD from $FNUI_WORK/fntest.secret, FNUI_SHARED_DIR for the payjoin handoff,
+#   FNUI_RPC_PASSWORD from fntest.secret (secrets.sh), FNUI_SHARED_DIR for the payjoin handoff,
 #   FNUI_TOR_PORT_OFFSET=$FNUI_TOR_PORT_OFFSET (set 10 for the second simulator).
 set -e
 ROOT=${0:A:h:h:h}
 WORK=${FNUI_WORK:-${TMPDIR%/}/fnui}; mkdir -p $WORK/shared
+source ${0:A:h}/secrets.sh
 DD=$WORK/dd
 
 case $1 in
@@ -46,11 +47,11 @@ case $1 in
     if [[ $DEV == *-*-*-*-* ]] && xcrun simctl terminate $DEV com.fontaine.FullyNoded 2>/dev/null; then sleep 5; fi
     ONLY=(); for t in "$@"; do ONLY+=(-only-testing "FullyNodedUITests/$t"); done
     [[ ${#ONLY} == 0 ]] && ONLY=(-only-testing FullyNodedUITests)
-    TEST_RUNNER_FNUI_RPC_PASSWORD="$(cat $WORK/fntest.secret)" \
+    TEST_RUNNER_FNUI_RPC_PASSWORD="$(cat "$SECRETS/fntest.secret")" \
     TEST_RUNNER_FNUI_SHARED_DIR=$WORK/shared \
     TEST_RUNNER_FNUI_TOR_PORT_OFFSET=$FNUI_TOR_PORT_OFFSET \
     TEST_RUNNER_FNUI_COMMAND_DIR=$FNUI_COMMAND_DIR \
-    TEST_RUNNER_FNUI_APP_PASSWORD="$(cat $WORK/applock.secret 2>/dev/null)" \
+    TEST_RUNNER_FNUI_APP_PASSWORD="$(cat "$SECRETS/applock.secret" 2>/dev/null)" \
     TEST_RUNNER_FNUI_NODE_DATADIR=$WORK/$(cat $WORK/current 2>/dev/null)/regtest \
     xcodebuild test-without-building -xctestrun $(ls $DD/Build/Products/*.xctestrun | head -1) \
       -destination "$DEST" $ONLY -test-timeouts-enabled NO \
