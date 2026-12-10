@@ -130,20 +130,7 @@ enum SignerSilentPayment {
             }
             let values: [(String, Data)] = [("spAddress", address), ("spScanKey", scanKey),
                                             ("spAddressTest", addressTest), ("spScanKeyTest", scanKeyTest)]
-            var remaining = values
-            var allSaved = true
-            func next() {
-                guard let (key, value) = remaining.first else {
-                    done(allSaved)
-                    return
-                }
-                remaining.removeFirst()
-                CoreDataService.update(id: signer.id, keyToUpdate: key, newValue: value, entity: .signers) { saved in
-                    allSaved = allSaved && saved
-                    next()
-                }
-            }
-            next()
+            saveValues(values, onSigner: signer.id, completion: done)
         }
     }
 
@@ -161,4 +148,108 @@ enum SignerSilentPayment {
         guard let decoded = try? WalletLogic.Bech32m.decode(address), decoded.2.count >= 66 else { return nil }
         return Data(decoded.2.dropFirst(33).prefix(33))
     }
+}
+
+/// A signer's fingerprint and account public keys (BIP48/84/86, mainnet and test networks),
+/// which its descriptors are made from. Saved encrypted on the signer while its seed words
+/// exist, so they can be shown, exported and used after the words are deleted.
+enum SignerAccountKeys {
+    static func areSaved(_ signer: SignerStruct) -> Bool {
+        [signer.xfp, signer.bip48xpub, signer.bip48tpub, signer.bip84xpub, signer.bip84tpub,
+         signer.bip86xpub, signer.bip86tpub].allSatisfy { $0 != nil }
+    }
+
+    /// From the seed words (with the signer's stored passphrase), encrypted, by Core Data key.
+    /// Nil once the words are deleted.
+    private static func derive(_ signer: SignerStruct) -> [(String, Data)]? {
+        guard let encryptedWords = signer.words, var decryptedWords = Crypto.decrypt(encryptedWords),
+              var words = decryptedWords.utf8String else { return nil }
+        var passphrase = ""
+        defer {
+            decryptedWords.secureZero()
+            words.secureWipe()
+            passphrase.secureWipe()
+        }
+        if let encryptedPassphrase = signer.passphrase {
+            // Without its passphrase the keys would be another wallet's.
+            guard var decryptedPassphrase = Crypto.decrypt(encryptedPassphrase),
+                  let string = decryptedPassphrase.utf8String else { return nil }
+            passphrase = string
+            decryptedPassphrase.secureZero()
+        }
+
+        guard var mkMain = Keys.masterKey(words: words, coinType: "0", passphrase: passphrase),
+              var mkTest = Keys.masterKey(words: words, coinType: "1", passphrase: passphrase) else { return nil }
+        defer {
+            mkMain.secureWipe()
+            mkTest.secureWipe()
+        }
+        let values: [(String, String?)] = [
+            ("xfp", Keys.fingerprint(masterKey: mkMain)),
+            ("bip48xpub", Keys.xpub(path: "m/48'/0'/0'/2'", masterKey: mkMain)),
+            ("bip48tpub", Keys.xpub(path: "m/48'/1'/0'/2'", masterKey: mkTest)),
+            ("bip84xpub", Keys.bip84AccountXpub(masterKey: mkMain, coinType: "0", account: 0)),
+            ("bip84tpub", Keys.bip84AccountXpub(masterKey: mkTest, coinType: "1", account: 0)),
+            ("bip86xpub", Keys.bip86AccountXpub(masterKey: mkMain, coinType: "0", account: 0)),
+            ("bip86tpub", Keys.bip86AccountXpub(masterKey: mkTest, coinType: "1", account: 0)),
+            ("rootXpub", Keys.xpub(path: "m", masterKey: mkMain)),
+            ("rootTpub", Keys.xpub(path: "m", masterKey: mkTest))
+        ]
+        let encrypted = values.compactMap { key, value in
+            value.flatMap { Crypto.encrypt($0.utf8) }.map { (key, $0) }
+        }
+        return encrypted.count == values.count ? encrypted : nil
+    }
+
+    /// Saves them if any is missing and the signer's words exist.
+    /// Completion (main queue): true if they're saved (now or already).
+    static func ensureSaved(_ signer: SignerStruct, completion: ((Bool) -> Void)? = nil) {
+        let done: (Bool) -> Void = { ok in DispatchQueue.main.async { completion?(ok) } }
+        guard !areSaved(signer) else {
+            done(true)
+            return
+        }
+        DispatchQueue.global(qos: .utility).async {
+            guard let values = derive(signer) else {
+                done(false)
+                return
+            }
+            saveValues(values, onSigner: signer.id, completion: done)
+        }
+    }
+
+    /// Saves them for every signer that still has its words.
+    /// Completion (main queue) only if a signer was updated.
+    static func backfillAll(updated: (() -> Void)? = nil) {
+        CoreDataService.retrieveEntity(entityName: .signers) { signers in
+            let missing = (signers ?? []).map { SignerStruct(dictionary: $0) }.filter { $0.words != nil && !areSaved($0) }
+            var left = missing.count
+            var anySaved = false
+            for signer in missing {
+                ensureSaved(signer) { saved in
+                    anySaved = anySaved || saved
+                    left -= 1
+                    if left == 0, anySaved { updated?() }
+                }
+            }
+        }
+    }
+}
+
+/// Saves each value on the signer, one after the other. Completion: true if all were saved.
+private func saveValues(_ values: [(String, Data)], onSigner id: UUID, completion: @escaping (Bool) -> Void) {
+    var remaining = values
+    var allSaved = true
+    func next() {
+        guard let (key, value) = remaining.first else {
+            completion(allSaved)
+            return
+        }
+        remaining.removeFirst()
+        CoreDataService.update(id: id, keyToUpdate: key, newValue: value, entity: .signers) { saved in
+            allSaved = allSaved && saved
+            next()
+        }
+    }
+    next()
 }

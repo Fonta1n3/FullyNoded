@@ -31,6 +31,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         WalletLogic.shared.cleanUpLegacyDocuments()
         // Save each signer's silent payment address and scan key while its seed words exist.
         SignerSilentPayment.backfillAll()
+        // The same for the fingerprint and public keys its descriptors are made from.
+        SignerAccountKeys.backfillAll()
         // Before any screen reads the currency: drops an unsupported one (and its saved rate),
         // and starts fetching the exchange rate each time Tor connects.
         _ = FiatConverter.sharedInstance
