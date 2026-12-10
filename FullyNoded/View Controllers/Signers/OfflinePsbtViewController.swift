@@ -338,6 +338,7 @@ class OfflinePsbtViewController: UIViewController, UINavigationControllerDelegat
     }
 
     private func load(text: String) {
+        let text = URHelper.psbtOrTxText(text)
         guard let raw = OfflinePsbt.decode(text) else {
             showAlert(vc: self, title: "Not a PSBT", message: Keys.validTx(text)
                       ? "That's a signed transaction, not a PSBT. There's nothing to sign."
@@ -484,13 +485,22 @@ class OfflinePsbtViewController: UIViewController, UINavigationControllerDelegat
     }
 
     @objc private func showQr() {
+        let alert = UIAlertController(title: "QR format", message: "Choose one your coordinator or next signer reads.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "UR", style: .default) { [weak self] _ in self?.showQr(ur: true) })
+        alert.addAction(UIAlertAction(title: "BBQr", style: .default) { [weak self] _ in self?.showQr(bbqr: true) })
+        alert.addAction(UIAlertAction(title: "Plain text", style: .default) { [weak self] _ in self?.showQr(ur: false) })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func showQr(ur: Bool = false, bbqr: Bool = false) {
         guard let base64 else { return }
-        let qr = QRViewController(text: base64,
+        let qr = QRViewController(psbt: base64,
                                   headerText: addedSignatures > 0 ? "Signed PSBT" : "PSBT",
                                   descriptionText: "Scan with the coordinator or your next signer",
                                   headerIcon: UIImage(systemName: "qrcode"),
-                                  isBbqr: false,
-                                  isUR: true)
+                                  isBbqr: bbqr,
+                                  isUR: ur)
         let nav = UINavigationController(rootViewController: qr)
         nav.modalPresentationStyle = .pageSheet
         present(nav, animated: true)

@@ -22,6 +22,8 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
     var originalLabel = ""
     var exportWalletImageCryptoOutput: UIImage!
     var exportWalletImageURBytes: UIImage!
+    /// The wallet file as one BBQr, nil when it needs several (Enlarge animates those).
+    private var exportWalletImageBbqr: UIImage?
     var backupText = ""
     var backupFileText = ""
     var exportText = ""
@@ -29,8 +31,12 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
     var showReceive = 0
     var outputDescUr = ""
     var urBytes = ""
-    var outputDescFormat = false
-    var urBytesFormat = true
+    private enum WalletQrFormat: String {
+        case urBytes = "UR Bytes"
+        case outputDescriptor = "UR Output Descriptor"
+        case bbqr = "BBQr"
+    }
+    private var walletQrFormat = WalletQrFormat.urBytes
     var externalRange: [Int] = []
     var internalRange: [Int] = []
     var externalNextIndex: Int?
@@ -495,6 +501,12 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
             generator.qrText = urBytes
             exportWalletImageURBytes = generator.getQRCode()
         }
+
+        exportWalletImageBbqr = nil
+        if let parts = try? BBQR.split(backupFileText.utf8, type: .unicodeText), parts.count == 1 {
+            generator.qrText = parts[0]
+            exportWalletImageBbqr = generator.getQRCode()
+        }
     }
     
     private func xfpArray(xfpString: String) -> [String] {
@@ -631,13 +643,17 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
         }
     }
     
-    @objc func chooseExportFormatButtonAction(_ sender: UIButton) {
-        urBytesFormat.toggle()
-        outputDescFormat = !urBytesFormat
-
-        DispatchQueue.main.async {
-            self.detailTable.reloadSections(IndexSet(integer: Section.walletExport.rawValue), with: .fade)
-        }
+    /// UR bytes and BBQr hold the wallet file; the output descriptor UR isn't there for every
+    /// wallet (no UR for a taproot multisig).
+    private func walletQrFormatMenu() -> UIMenu {
+        let formats: [WalletQrFormat] = outputDescUr.isEmpty ? [.urBytes, .bbqr] : [.urBytes, .outputDescriptor, .bbqr]
+        return UIMenu(children: formats.map { format in
+            UIAction(title: format.rawValue, state: format == walletQrFormat ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                walletQrFormat = format
+                detailTable.reloadSections(IndexSet(integer: Section.walletExport.rawValue), with: .fade)
+            }
+        })
     }
     
     @objc func enlargeButtonAction(_ sender: UIButton) {
@@ -652,10 +668,10 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
         case .filename: exportItem(wallet.name)
         case .listdescriptors: exportItem(listdescriptorsResponse as Any)
         case .walletExport:
-            if outputDescFormat {
-                exportItem(exportWalletImageCryptoOutput as Any)
-            } else {
-                exportItem(exportWalletImageURBytes as Any)
+            switch walletQrFormat {
+            case .outputDescriptor: exportItem(exportWalletImageCryptoOutput as Any)
+            case .urBytes: exportItem(exportWalletImageURBytes as Any)
+            case .bbqr: exportItem(exportWalletImageBbqr ?? backupFileText)
             }
         case .exportFile: exportJson()
         case .receiveDesc: exportItem(wallet.receiveDescriptor)
@@ -678,16 +694,18 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
             let vc = QRDisplayerViewController()
             vc.text = self.textToShow
             
-            if self.outputDescFormat {
-                vc.headerText = "UR Wallet Export Descriptor"
-                vc.headerIcon = UIImage(systemName: "square.and.arrow.up")
-                vc.isUR = true
-            }
+            vc.headerIcon = UIImage(systemName: "square.and.arrow.up")
             
-            if self.urBytesFormat {
-                vc.headerText = "Wallet Export UR Bytes"
-                vc.headerIcon = UIImage(systemName: "square.and.arrow.up")
+            switch self.walletQrFormat {
+            case .outputDescriptor:
+                vc.headerText = "UR Wallet Export Descriptor"
                 vc.isUR = true
+            case .urBytes:
+                vc.headerText = "Wallet Export UR Bytes"
+                vc.isUR = true
+            case .bbqr:
+                vc.headerText = "Wallet Export BBQr"
+                vc.isBbqr = true
             }
             self.navigationController?.pushViewController(vc, animated: true)
         }
@@ -1017,21 +1035,23 @@ final class WalletDetailViewController: UIViewController, UITextFieldDelegate, U
         imageView.contentMode = .scaleAspectFit
         imageView.heightAnchor.constraint(equalToConstant: 160).isActive = true
 
-        if outputDescFormat {
-            header.text = "UR Output Descriptor"
+        header.text = walletQrFormat.rawValue
+        switch walletQrFormat {
+        case .outputDescriptor:
             imageView.image = exportWalletImageCryptoOutput
             exportText = outputDescUr
-        } else {
-            header.text = "UR Bytes"
+        case .urBytes:
             imageView.image = exportWalletImageURBytes
             exportText = urBytes
-            urBytesFormat = true
-            outputDescFormat = false
+        case .bbqr:
+            imageView.image = exportWalletImageBbqr
+            exportText = backupFileText
         }
 
         let format = UIButton(type: .system)
         format.setTitle("Format", for: .normal)
-        format.addTarget(self, action: #selector(chooseExportFormatButtonAction(_:)), for: .touchUpInside)
+        format.menu = walletQrFormatMenu()
+        format.showsMenuAsPrimaryAction = true
 
         let enlarge = UIButton(type: .system)
         enlarge.setTitle("Enlarge", for: .normal)

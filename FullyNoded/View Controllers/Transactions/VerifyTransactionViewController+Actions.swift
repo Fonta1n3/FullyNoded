@@ -358,12 +358,22 @@ extension VerifyTransactionViewController {
             alert.addAction(UIAlertAction(title: "UR QR", style: .default, handler: { action in
                 self.qrCodeStringToExport = itemToExport
                 self.isUR = true
+                self.isBbqr = false
+                self.isPlainText = false
+                self.showExportQR()
+            }))
+            
+            alert.addAction(UIAlertAction(title: "BBQr", style: .default, handler: { action in
+                self.qrCodeStringToExport = itemToExport
+                self.isUR = false
+                self.isBbqr = true
                 self.isPlainText = false
                 self.showExportQR()
             }))
             
             alert.addAction(UIAlertAction(title: "Plain Text QR", style: .default, handler: { action in
                 self.isUR = false
+                self.isBbqr = false
                 self.isPlainText = true
                 self.qrCodeStringToExport = itemToExport
                 self.showExportQR()
@@ -411,7 +421,13 @@ extension VerifyTransactionViewController {
                 self.shareText(txn)
             }))
             
-            alert.addAction(UIAlertAction(title: "QR", style: .default, handler: { action in
+            alert.addAction(UIAlertAction(title: "BBQr", style: .default, handler: { action in
+                self.isBbqr = true
+                self.showExportQR()
+            }))
+            
+            alert.addAction(UIAlertAction(title: "Plain Text QR", style: .default, handler: { action in
+                self.isBbqr = false
                 self.showExportQR()
             }))
             
@@ -449,6 +465,7 @@ extension VerifyTransactionViewController {
     func showExportQR() {
         let vc = QRDisplayerViewController()
         vc.isUR = isUR
+        vc.isBbqr = isBbqr
 
         if qrCodeStringToExport != "" {
             vc.psbt = qrCodeStringToExport
@@ -460,6 +477,8 @@ extension VerifyTransactionViewController {
             } else {
                 if isUR {
                     vc.headerText = "PSBT UR QR"
+                } else if isBbqr {
+                    vc.headerText = "PSBT BBQr"
                 } else if isPlainText {
                     vc.headerText = "PSBT Plain Text"
                 }

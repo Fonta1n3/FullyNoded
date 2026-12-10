@@ -568,15 +568,30 @@ class QRScannerViewController: UIViewController {
                 default:
                     let s = String(decoding: data, as: UTF8.self)
                     // A psbt sent with another type letter.
-                    stopScanning(s.hasPrefix("psbt") ? data.base64EncodedString() : s)
+                    let result = s.hasPrefix("psbt") ? data.base64EncodedString() : s
+                    guard !fromSignAndVerify || Keys.validPsbt(result) || Keys.validTx(result) else {
+                        bbqrParts.removeAll()
+                        hideProgress()
+                        reject(part, message: "That BBQr isn't a PSBT or transaction.")
+                        return
+                    }
+                    stopScanning(result)
                 }
             }
         }
     }
     
     private func processBBQr(text: String) {
-        let numberOfQrsBase36 = "\(text[4..<6])"
-        let numberOfQrs = strtoul(numberOfQrsBase36, nil, 36)
+        guard let header = BBQR.Header(text) else {
+            reject(text, message: "That BBQr code can't be read.")
+            return
+        }
+        
+        // Another series (a different QR is now in front of the camera): start over with it.
+        if let first = bbqrParts.first.flatMap({ BBQR.Header($0) }),
+           first.encoding != header.encoding || first.type != header.type || first.total != header.total {
+            bbqrParts.removeAll()
+        }
         
         if !bbqrParts.contains(text) {
             bbqrParts.append(text)
@@ -586,12 +601,26 @@ class QRScannerViewController: UIViewController {
                 impact.impactOccurred()
             }
             
-            let number = Double(bbqrParts.count) / Double(numberOfQrs)
+            let number = min(Double(bbqrParts.count) / Double(header.total), 1)
             let percentageComplete = "\(Int(number * 100))% complete"
             updateProgress(percentageComplete, number)
         }
         
-        try? joinBBQr(bbqrParts)
+        do {
+            try joinBBQr(bbqrParts)
+        } catch {
+            // Every part is in but they don't decode, e.g. parts of two QRs with the same count.
+            bbqrParts.removeAll()
+            hideProgress()
+            reject(text, message: "That BBQr didn't decode. Scan it again from the start.")
+        }
+    }
+    
+    private func hideProgress() {
+        DispatchQueue.main.async { [weak self] in
+            self?.progressCard.alpha = 0
+            self?.progressBar.setProgress(0, animated: false)
+        }
     }
     
     private func process(text: String) {

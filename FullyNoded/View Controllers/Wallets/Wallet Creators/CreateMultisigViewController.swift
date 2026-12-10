@@ -675,12 +675,20 @@ class CreateMultisigViewController: UIViewController {
     }
 
     @objc private func exportQR() {
+        let alert = UIAlertController(title: "Export QR Code", message: "Choose the format your cosigner's device reads.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "BBQr", style: .default) { [weak self] _ in self?.showExport(bbqr: true) })
+        alert.addAction(UIAlertAction(title: "UR", style: .default) { [weak self] _ in self?.exportUR() })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func exportUR() {
         guard let ur = URHelper.dataToUrBytes(walletText.utf8) else {
             showAlert(vc: self, title: "Error", message: "Unable to convert the text into a UR.")
             return
         }
         qrToExport = ur.qrString
-        showExport()
+        showExport(bbqr: false)
     }
 
     @objc private func doneAction() {
@@ -902,11 +910,12 @@ class CreateMultisigViewController: UIViewController {
         navigationController?.pushViewController(vc, animated: true)
     }
 
-    private func showExport() {
+    private func showExport(bbqr: Bool) {
         let vc = QRDisplayerViewController()
-        vc.text = self.qrToExport
+        vc.text = bbqr ? walletText : qrToExport
+        vc.isBbqr = bbqr
         vc.headerIcon = UIImage(systemName: "square.and.arrow.up")
-        vc.headerText = "Multisig Wallet UR Bytes"
+        vc.headerText = bbqr ? "Multisig Wallet BBQr" : "Multisig Wallet UR Bytes"
         navigationController?.pushViewController(vc, animated: true)
     }
 

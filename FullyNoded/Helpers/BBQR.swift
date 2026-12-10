@@ -92,6 +92,26 @@ enum BBQR {
         }
     }
 
+    /// The parts to show for an export: a base64 PSBT, else a hex transaction, else text (a
+    /// descriptor, wallet file, backup…), about 250 bytes of data each so every QR stays easy
+    /// to scan. nil when it can't be BBQr.
+    static func displayParts(psbt: String = "", txn: String = "", text: String = "") -> [String]? {
+        let data: Data
+        let type: FileType
+        if !psbt.isEmpty {
+            guard let raw = Data(base64Encoded: psbt) else { return nil }
+            (data, type) = (raw, .psbt)
+        } else if !txn.isEmpty {
+            guard let raw = Data(hexString: txn) else { return nil }
+            (data, type) = (raw, .transaction)
+        } else if !text.isEmpty {
+            (data, type) = (Data(text.utf8), .unicodeText)
+        } else {
+            return nil
+        }
+        return try? split(data, type: type, encoding: .zlib, minParts: (data.count + 249) / 250)
+    }
+
     /// Fewest parts that fit, then the smallest QR version for that count (reference
     /// behaviour). If even version `minVersion` needs fewer than `minParts`, use `minParts`.
     private static func partCount(payloadLength: Int, modulus: Int, minParts: Int,

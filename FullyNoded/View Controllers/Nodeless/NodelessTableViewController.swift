@@ -185,6 +185,8 @@ class NodelessTableViewController: UITableViewController, UIDocumentPickerDelega
     }
     
     private func processString(string: String) {
+        let string = URHelper.psbtOrTxText(string)
+
         if let psbt = validPsbt(string: string) {
             let reviewVC = PsbtReviewViewController(
                 psbt: psbt,
@@ -210,6 +212,9 @@ class NodelessTableViewController: UITableViewController, UIDocumentPickerDelega
             )
             
             navigationController?.pushViewController(reviewVC, animated: true)
+            
+        } else {
+            showAlert(vc: self, title: "Not a transaction", message: "That isn't a PSBT or a signed raw transaction.")
         }
     }
     

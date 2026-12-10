@@ -7,12 +7,11 @@
 //
 
 import UIKit
-//import Bbqr
 
-/// Shows a QR (static, or an animated UR for PSBTs and long payloads) with copy / share.
+/// Shows a QR (static, or an animated UR / BBQr for PSBTs and long payloads) with copy / share.
 ///
 /// Built in code in the app's cypherpunk theme. Callers set `text` / `psbt` / `txn`, `headerText`,
-/// `headerIcon`, `descriptionText` and optionally `isUR` before it appears, as before.
+/// `headerIcon`, `descriptionText` and optionally `isUR` or `isBbqr` before it appears.
 class QRDisplayerViewController: UIViewController {
     // Pushed full height, without the tab bar.
     override var hidesBottomBarWhenPushed: Bool { get { true } set {} }
@@ -25,6 +24,8 @@ class QRDisplayerViewController: UIViewController {
     var headerIcon: UIImage!
     let qrGenerator = QRGenerator()
     var isUR = false
+    /// Show the PSBT, transaction or text as BBQr.
+    var isBbqr = false
     /// Accent for this screen (the signer screens use their purple).
     var tint: WalletTheme.Tint = .wallet
 
@@ -57,7 +58,15 @@ class QRDisplayerViewController: UIViewController {
 
         buildLayout()
 
-        if isUR {
+        if isBbqr {
+            guard let bbqrParts = BBQR.displayParts(psbt: psbt, txn: txn, text: text) else {
+                showAlert(vc: self, title: "", message: "Unable to convert to BBQr.")
+                return
+            }
+
+            showBbqrParts(bbqrParts)
+
+        } else if isUR {
             showActivity("loading...")
 
             if psbt != "" {
@@ -116,6 +125,7 @@ class QRDisplayerViewController: UIViewController {
         psbt = ""
         txn = ""
         isUR = false
+        isBbqr = false
         partIndex = 0
         parts.removeAll()
         headerText = ""
@@ -429,21 +439,15 @@ class QRDisplayerViewController: UIViewController {
         }
     }
 
-    private func showBbqrParts(bbQrparts: [String]) {
-        #if DEBUG
-        print("showBbqrParts: \(bbQrparts)")
-        #endif
-
-        timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-
-            if partIndex < bbQrparts.count {
-                showQR(bbQrparts[partIndex])
-                partIndex += 1
-            } else {
-                partIndex = 0
-            }
+    private func showBbqrParts(_ bbqrParts: [String]) {
+        parts = bbqrParts
+        guard parts.count > 1 else {
+            showQR(parts[0])
+            return
         }
+        view.viewWithTag(0x9A27)?.isHidden = false
+        animate()
+        timer = Timer.scheduledTimer(timeInterval: 0.3, target: self, selector: #selector(animate), userInfo: nil, repeats: true)
     }
 
 }

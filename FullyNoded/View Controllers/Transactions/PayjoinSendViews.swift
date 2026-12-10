@@ -702,7 +702,8 @@ final class PayjoinNegotiationViewController: UIViewController, UIDocumentPicker
         WalletTheme.styleHero(exportButton, title: "Export to sign", systemImage: "square.and.arrow.up", tint: tint)
         exportButton.menu = UIMenu(children: [
             UIAction(title: "Animated QR (UR)", image: UIImage(systemName: "qrcode")) { [weak self] _ in self?.showQr(ur: true) },
-            UIAction(title: "Plain text QR", image: UIImage(systemName: "qrcode")) { [weak self] _ in self?.showQr(ur: false) },
+            UIAction(title: "Animated QR (BBQr)", image: UIImage(systemName: "qrcode")) { [weak self] _ in self?.showQr(bbqr: true) },
+            UIAction(title: "Plain text QR", image: UIImage(systemName: "qrcode")) { [weak self] _ in self?.showQr() },
             UIAction(title: "Copy text", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copyPsbt() },
             UIAction(title: "Share file", image: UIImage(systemName: "doc")) { [weak self] _ in self?.sharePsbtFile() }
         ])
@@ -742,11 +743,12 @@ final class PayjoinNegotiationViewController: UIViewController, UIDocumentPicker
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
-    private func showQr(ur: Bool) {
+    private func showQr(ur: Bool = false, bbqr: Bool = false) {
         guard let pending = pending else { return }
         let vc = QRDisplayerViewController()
         vc.psbt = pending.base64
         vc.isUR = ur
+        vc.isBbqr = bbqr
         vc.tint = .transaction
         vc.headerIcon = UIImage(systemName: "arrow.triangle.merge")
         vc.headerText = "Payjoin to sign"
@@ -809,26 +811,12 @@ final class PayjoinNegotiationViewController: UIViewController, UIDocumentPicker
         }
     }
 
-    /// UR QRs come back from the scanner as UR text: turn them into a base64 PSBT.
-    private static func normalized(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let upper = trimmed.uppercased()
-        if upper.hasPrefix("UR:CRYPTO-PSBT") || upper.hasPrefix("UR:PSBT"), let ur = URHelper.ur(trimmed),
-           let psbt = URHelper.psbtUrToBase64Text(ur) {
-            return psbt
-        }
-        if upper.hasPrefix("UR:BYTES"), let ur = URHelper.ur(trimmed), let data = URHelper.bytesToData(ur) {
-            return data.base64EncodedString()
-        }
-        return trimmed
-    }
-
     private func importSigned(_ text: String) {
         guard let pending = pending, !finished, !importing else { return }
         importing = true
         signError.isHidden = true
         setDetail(.signing, "Checking your signatures…")
-        Payjoin.complete(pending, signed: Self.normalized(text)) { [weak self] result in
+        Payjoin.complete(pending, signed: URHelper.psbtOrTxText(text)) { [weak self] result in
             guard let self = self else { return }
             self.importing = false
             if case .failure(let error) = result, error.retryable {

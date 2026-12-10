@@ -19,6 +19,7 @@ class SignerDetailViewController: UIViewController, UINavigationControllerDelega
     private var tableDict = [[String:Any]]()
     private var network = 0
     private var stringToExport = ""
+    private var exportAsBbqr = false
     private var descriptionText = ""
     private var headerText = ""
     private var nodelessDescriptor = ""
@@ -426,6 +427,13 @@ class SignerDetailViewController: UIViewController, UINavigationControllerDelega
             } else {
                 // Keep a copy so the address and scan key survive the words being deleted.
                 SignerSilentPayment.ensureSaved(signer)
+                
+                // Fill in the descriptors if this signer was saved without its keys.
+                if !SignerAccountKeys.areSaved(signer) {
+                    SignerAccountKeys.ensureSaved(signer) { [weak self] saved in
+                        if saved { self?.getData() }
+                    }
+                }
             }
             
             if var encryptedWords = signer.words {
@@ -624,6 +632,7 @@ class SignerDetailViewController: UIViewController, UINavigationControllerDelega
             vc.headerIcon = UIImage(systemName: "square.and.arrow.up")
             vc.headerText = self.headerText
             vc.text = self.stringToExport
+            vc.isBbqr = self.exportAsBbqr
             
             self.navigationController?.pushViewController(vc, animated: true)
         }
@@ -904,7 +913,15 @@ class SignerDetailViewController: UIViewController, UINavigationControllerDelega
                 showAlert(vc: self, title: "Seed not deleted", message: "This signer's silent payment address and scan key couldn't be saved, so the seed words were kept. Please let us know about this bug.")
                 return
             }
-            self.deleteSeedWords()
+            // And the public keys its descriptors are made from.
+            SignerAccountKeys.ensureSaved(self.signer) { [weak self] saved in
+                guard let self = self else { return }
+                guard saved else {
+                    showAlert(vc: self, title: "Seed not deleted", message: "This signer's public keys couldn't be saved, so the seed words were kept. Please let us know about this bug.")
+                    return
+                }
+                self.deleteSeedWords()
+            }
         }
     }
     
@@ -1125,6 +1142,11 @@ class SignerDetailViewController: UIViewController, UINavigationControllerDelega
             exportQr(isBbqr: false, plainText: false, section: sender.tag)
         })
         
+        alert.addAction(UIAlertAction(title: "BBQr", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            exportQr(isBbqr: true, plainText: false, section: sender.tag)
+        })
+        
         alert.addAction(UIAlertAction(title: "Plain text", style: .default) { [weak self] _ in
             guard let self = self else { return }
             exportQr(isBbqr: false, plainText: true, section: sender.tag)
@@ -1146,6 +1168,7 @@ class SignerDetailViewController: UIViewController, UINavigationControllerDelega
         }
         
         stringToExport = address
+        exportAsBbqr = false
         headerText = "Silent Payment Address"
         descriptionText = "Share this silent payment address to receive bitcoin privately. Every payment to it creates a new output that can't be linked to it on-chain."
         segueToQr()
@@ -1247,6 +1270,7 @@ class SignerDetailViewController: UIViewController, UINavigationControllerDelega
         // Descriptor exports have no description (as before); don't carry over the
         // silent payment one.
         descriptionText = ""
+        exportAsBbqr = isBbqr
         
         defer {
             dict.removeAll()

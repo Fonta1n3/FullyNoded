@@ -50,6 +50,24 @@ class URHelper {
         return Data(bytes).base64EncodedString()
     }
     
+    /// UR QRs come back from the scanner as UR text: turns a PSBT or transaction UR into a
+    /// base64 PSBT or a hex transaction. Any other text is returned trimmed.
+    static func psbtOrTxText(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercased = trimmed.lowercased()
+
+        if lowercased.hasPrefix("ur:crypto-psbt") || lowercased.hasPrefix("ur:psbt") {
+            return ur(trimmed).flatMap { psbtUrToBase64Text($0) } ?? trimmed
+        }
+
+        if lowercased.hasPrefix("ur:bytes"), let data = ur(trimmed).flatMap({ bytesToData($0) }) {
+            let isPsbt = data.starts(with: [0x70, 0x73, 0x62, 0x74, 0xFF])
+            return isPsbt ? data.base64EncodedString() : data.hexString
+        }
+
+        return trimmed
+    }
+
     static func parseUr(urString: String) -> (descriptors: [String]?, error: String?) {
         let lowercased = urString.lowercased()
         switch lowercased {

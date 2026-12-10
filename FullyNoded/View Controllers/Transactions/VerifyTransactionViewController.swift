@@ -43,6 +43,7 @@ class VerifyTransactionViewController: UIViewController, UINavigationControllerD
     var walletIndex = 0
     var qrCodeStringToExport = ""
     var isUR = false
+    var isBbqr = false
     var isPlainText = false
     var passphrase: String?
     /// The payment request offered a BIP78 payjoin: tried once the payment is fully signed.
@@ -136,6 +137,7 @@ class VerifyTransactionViewController: UIViewController, UINavigationControllerD
     
     override func viewDidAppear(_ animated: Bool) {
         isUR = false
+        isBbqr = false
         isPlainText = false
         qrCodeStringToExport = ""
         

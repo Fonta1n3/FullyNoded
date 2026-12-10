@@ -52,7 +52,7 @@ wallet, Sparrow, another phone…) can pay a payjoin invoice too, by signing twi
    screen (QR, paste or file). Importing this payment, fully signed, starts the payjoin; it's kept
    as the fallback.
 3. The **Payjoin** screen runs as above up to the checks, then waits for your signature:
-   **Export to sign** (animated UR QR, plain QR, text or a `.psbt` file) gives you the receiver's
+   **Export to sign** (animated UR or BBQr QR, plain QR, text or a `.psbt` file) gives you the receiver's
    checked version, with your derivations restored so your signer recognises its inputs.
    **Import signed** takes the signed PSBT or a fully signed transaction back.
 4. Only the signatures for your own inputs are taken from what you import; everything else comes

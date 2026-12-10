@@ -287,43 +287,6 @@ class QRViewController: UIViewController {
         shareButton.addTarget(self, action: #selector(shareQRCode), for: .touchUpInside)
     }
     
-    private func split(string: String) throws -> [String] {
-        var data: Data? = nil
-        var fileType: BBQR.FileType = .unicodeText
-        
-        if !psbt.isEmpty {
-            data = Data(base64Encoded: psbt)
-            fileType = .psbt
-        }
-        
-        if !txn.isEmpty {
-            if let hexData = Data(hexString: txn) {
-                data = hexData
-                fileType = .transaction
-            }
-        }
-        
-        if !text.isEmpty && data == nil {
-            data = Data(text.utf8)
-            fileType = .unicodeText
-        }
-        
-        guard let data = data else {
-            // Fallback: return single part if we can't determine type
-            return [string.uppercased()]
-        }
-        
-        let minSplitNumber = UInt16(max(1, ceil(Double(data.count) / 250.0)))
-        
-        do {
-            return try BBQR.split(data, type: fileType, encoding: .zlib, minParts: Int(minSplitNumber))
-        } catch {
-            print("BBQR split failed: \(error)")
-            // Fallback to single part
-            return [string.uppercased()]
-        }
-    }
-    
     private func showBbqrParts(bbQrparts: [String]) {
         parts = bbQrparts
         partIndex = 0
@@ -361,7 +324,7 @@ class QRViewController: UIViewController {
         if isBbqr {
             showActivity("generating QR...")
             let input = txn.isEmpty ? (text.isEmpty ? psbt : text) : txn
-            if let parts = try? split(string: input) {
+            if let parts = BBQR.displayParts(psbt: psbt, txn: txn, text: text) {
                 showBbqrParts(bbQrparts: parts)
             } else {
                 hideActivity()
@@ -370,7 +333,8 @@ class QRViewController: UIViewController {
         } else if isUR || psbt.lowercased().hasPrefix("ur:") || text.lowercased().hasPrefix("ur:") {
             showActivity("loading...")
             let input = text.isEmpty ? psbt : text
-            if let ur = URHelper.ur(input) {
+            // A PSBT comes as base64 (or already as a UR).
+            if let ur = URHelper.ur(input) ?? Data(base64Encoded: psbt).flatMap({ URHelper.psbtUr($0) }) {
                 animateUr(ur: ur)
             } else {
                 hideActivity()
@@ -402,17 +366,15 @@ class QRViewController: UIViewController {
             
             // Start timer to cycle through parts
             timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
-                guard let self = self else { return }
+                // self.encoder, not the one above: it's replaced to start each new loop.
+                guard let self = self, let encoder = self.encoder else { return }
                 
                 let part = encoder.nextPart().uppercased()
                 
                 // First part: dismiss spinner and start animation
-                if encoder.seqNum == 1 {
-                    self.parts.append(part)
-                    self.hideActivity()
-                    self.showQR(part)
-                } else if encoder.seqNum <= encoder.seqLen {
-                    self.parts.append(part)
+                if encoder.seqNum == 1 { self.hideActivity() }
+                if encoder.seqNum <= encoder.seqLen {
+                    if self.parts.count < encoder.seqLen { self.parts.append(part) }
                     self.showQR(part)
                 }
                 

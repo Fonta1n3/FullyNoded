@@ -446,36 +446,36 @@ class PsbtReviewViewController: UIViewController, UINavigationControllerDelegate
     
     func showQr() {
         promptQRDisplayFormat { format in
-            let isUr = format == .ur
-            
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
                 
-                var transactionToExport = ""
+                var psbtToExport = ""
+                var txnToExport = ""
                 var headerText = ""
                 var descriptionText = ""
                 
                 if let signedRawTx = signedRawTx {
-                    transactionToExport = signedRawTx
+                    txnToExport = signedRawTx
                     headerText = "Signed Transaction"
                     descriptionText = "Share or scan to broadcast elsewhere"
                 } else if let signedPsbt = signedPsbt {
-                    transactionToExport = signedPsbt
+                    psbtToExport = signedPsbt
                     headerText = "Signed PSBT (needs more sigs)"
                     descriptionText = "Share or scan to sign elsewhere"
                 } else if let psbt = psbt {
-                    transactionToExport = psbt.serialize()
+                    psbtToExport = psbt.serialize()
                     headerText = "Unsigned PSBT"
                     descriptionText = "Share or scan to sign elsewhere"
                 }
 
                 let qrVC = QRViewController(
-                    text: transactionToExport,
+                    psbt: psbtToExport,
+                    txn: txnToExport,
                     headerText: headerText,
                     descriptionText: descriptionText,
                     headerIcon: UIImage(systemName: "qrcode"),
-                    isBbqr: false,
-                    isUR: isUr
+                    isBbqr: format == .bbqr,
+                    isUR: format == .ur
                 )
 
                 // Optional: Wrap in navigation controller for better UX
@@ -494,9 +494,16 @@ class PsbtReviewViewController: UIViewController, UINavigationControllerDelegate
     ) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
         
-        // UR Option (animated multi-part if large)
-        alert.addAction(UIAlertAction(title: "UR", style: .default) { _ in
-            completion?(.ur)
+        // UR Option (animated multi-part if large). PSBTs only: there's no UR for a signed transaction.
+        if signedRawTx == nil {
+            alert.addAction(UIAlertAction(title: "UR", style: .default) { _ in
+                completion?(.ur)
+            })
+        }
+        
+        // BBQr Option (animated multi-part if large)
+        alert.addAction(UIAlertAction(title: "BBQr", style: .default) { _ in
+            completion?(.bbqr)
         })
         
         // Plain Text Option (static single QR)
@@ -521,6 +528,7 @@ class PsbtReviewViewController: UIViewController, UINavigationControllerDelegate
 
     enum QRDisplayFormat {
         case ur
+        case bbqr
         case plain
     }
         
