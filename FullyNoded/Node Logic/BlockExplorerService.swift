@@ -305,6 +305,139 @@ final class BlockExplorerService {
         }
     }
 
+    private static let lookedUpOutputs = 10
+
+    /// Finds a transaction from its id alone: in the mempool or with txindex, else through its
+    /// block, if the active wallet knows it or one of its first outputs is still unspent.
+    func lookUp(txid: String, completion: @escaping (Result<(ExplorerTx, [String: Any]), ExplorerError>) -> Void) {
+        transaction(txid: txid, blockhash: nil) { [weak self] result in
+            // Any other failure (no connection, say) would fail the rest the same way.
+            guard let self = self, case .failure(let error) = result, error.isNotFound else {
+                completion(result)
+                return
+            }
+            self.walletBlockHash(txid: txid) { blockhash in
+                if let blockhash = blockhash {
+                    self.transaction(txid: txid, blockhash: blockhash, completion: completion)
+                    return
+                }
+                self.unspentBlockHash(txid: txid) { blockhash in
+                    if let blockhash = blockhash {
+                        self.transaction(txid: txid, blockhash: blockhash, completion: completion)
+                    } else {
+                        completion(.failure(error))
+                    }
+                }
+            }
+        }
+    }
+
+    private func walletBlockHash(txid: String, completion: @escaping (String?) -> Void) {
+        guard UserDefaults.standard.string(forKey: "walletName") != nil else {
+            completion(nil)
+            return
+        }
+        call(.gettransaction(Get_Tx(["txid": txid]))) { response, _ in
+            completion(RPCValue.string((response as? [String: Any])?["blockhash"]))
+        }
+    }
+
+    /// The UTXO set knows how deep an unspent output is, which gives its block.
+    private func unspentBlockHash(txid: String, completion: @escaping (String?) -> Void) {
+        var found: (tip: String, confirmations: Int)?
+        let group = DispatchGroup()
+        for n in 0..<Self.lookedUpOutputs {
+            group.enter()
+            call(.gettxout(Get_Tx_Out(txid: txid, n: n, includeMempool: false))) { response, _ in
+                if let out = response as? [String: Any], let tip = RPCValue.string(out["bestblock"]),
+                   let confirmations = RPCValue.int(out["confirmations"]), confirmations > 0 {
+                    found = (tip, confirmations)
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self = self, let found = found else {
+                completion(nil)
+                return
+            }
+            // Counted from the block the node answered at, not the latest: a new one may have arrived.
+            self.call(.getblockheader(Get_Block_Header(blockhash: found.tip))) { [weak self] header, _ in
+                guard let self = self, let height = RPCValue.int((header as? [String: Any])?["height"]) else {
+                    completion(nil)
+                    return
+                }
+                self.blockHash(height: height - found.confirmations + 1, fresh: true) { completion(try? $0.get()) }
+            }
+        }
+    }
+
+    /// Asks Esplora which block holds the transaction, then reads it from the node. Only if the
+    /// node can't (a pruned block) does the transaction itself come from Esplora. It's told which
+    /// transaction you're looking at, so only on request.
+    func lookUpWithEsplora(txid: String, completion: @escaping (Result<(ExplorerTx, [String: Any]), ExplorerError>) -> Void) {
+        Task { @MainActor in
+            guard let network = WalletLogic.shared.bdkNetwork() else {
+                completion(.failure(ExplorerError("Unknown network.")))
+                return
+            }
+            do {
+                let status = try JSONDecoder().decode(Esplora_Utxo.Status.self, from: try await EsploraAPI.get("/tx/\(txid)/status", network: network))
+                let fromEsplora = {
+                    Task { @MainActor in
+                        do {
+                            let data = try await EsploraAPI.get("/tx/\(txid)/hex", network: network)
+                            let hex = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                            self.decode(hex: hex, txid: txid, blockhash: status.confirmed ? status.blockHash : nil, completion: completion)
+                        } catch {
+                            completion(.failure(ExplorerError(EsploraAPI.message(error))))
+                        }
+                    }
+                }
+                guard status.confirmed, let blockhash = status.blockHash else {
+                    _ = fromEsplora()
+                    return
+                }
+                self.transaction(txid: txid, blockhash: blockhash) { result in
+                    if case .success = result { completion(result) } else { _ = fromEsplora() }
+                }
+            } catch {
+                completion(.failure(ExplorerError(EsploraAPI.message(error))))
+            }
+        }
+    }
+
+    /// A raw transaction from elsewhere in the same form the node gives its own, without what its
+    /// inputs spend. Refused unless it really is `txid`.
+    private func decode(hex: String, txid: String, blockhash: String?, completion: @escaping (Result<(ExplorerTx, [String: Any]), ExplorerError>) -> Void) {
+        call(.decoderawtransaction(param: Decode_Raw_Tx(["hexstring": hex]))) { [weak self] response, error in
+            guard let self = self else { return }
+            guard var raw = response as? [String: Any], RPCValue.string(raw["txid"]) == txid else {
+                completion(.failure(ExplorerError(error ?? "Esplora sent a different transaction.")))
+                return
+            }
+            raw["hex"] = hex
+            guard let blockhash = blockhash else {
+                guard let tx = ExplorerTx(raw: raw) else { return completion(.failure(ExplorerError("That transaction can't be read."))) }
+                self.fillInMempool(tx) { completion(.success(($0, raw))) }
+                return
+            }
+            // A pruned node still has every header.
+            self.call(.getblockheader(Get_Block_Header(blockhash: blockhash))) { header, error in
+                let header = header as? [String: Any]
+                guard let confirmations = RPCValue.int(header?["confirmations"]), confirmations > 0 else {
+                    completion(.failure(ExplorerError(error ?? "Your node doesn't have that transaction's block in its chain.")))
+                    return
+                }
+                raw["blockhash"] = blockhash
+                raw["confirmations"] = confirmations
+                raw["blocktime"] = header?["time"]
+                guard let tx = ExplorerTx(raw: raw) else { return completion(.failure(ExplorerError("That transaction can't be read."))) }
+                completion(.success((tx, raw)))
+            }
+        }
+    }
+
     /// The node gives prevouts and the fee only for confirmed transactions. For one still in the
     /// mempool: the fee from its entry, and each input from the chain's UTXO set, or from its
     /// parent if that's unconfirmed too. Whatever can't be found stays unknown.
@@ -397,4 +530,11 @@ final class BlockExplorerService {
 struct ExplorerError: Error {
     let message: String
     init(_ message: String) { self.message = message }
+
+    /// The node answered that it has no such transaction (Core's words, with or without txindex).
+    var isNotFound: Bool { message.lowercased().contains("no such") }
+    var isPruned: Bool {
+        let lower = message.lowercased()
+        return lower.contains("not available") || lower.contains("pruned")
+    }
 }

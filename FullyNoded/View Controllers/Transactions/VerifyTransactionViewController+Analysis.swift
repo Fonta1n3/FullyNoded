@@ -194,6 +194,14 @@ extension VerifyTransactionViewController {
     func getInputInfo(index: Int) {
         let dict = inputArray[index]
         if let txid = dict["txid"] as? String, let vout = dict["vout"] as? Int {
+            if var output = lookedUpPrevouts["\(txid):\(vout)"] {
+                output["n"] = vout
+                // Not called directly: each input would then nest in the one before it.
+                DispatchQueue.main.async { [weak self] in
+                    self?.parsePrevTxOutput(outputs: [output as NSDictionary], vout: vout, txid: txid)
+                }
+                return
+            }
             let param = Get_Tx(["txid": txid, "verbose": true])
             parsePrevTx(method: .gettransaction(param), vout: vout, txid: txid)
         } else if dict["txid"] as? String == "coinbase" {

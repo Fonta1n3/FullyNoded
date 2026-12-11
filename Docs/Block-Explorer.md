@@ -17,10 +17,15 @@ Tap **⋯** for:
 - **Your coins**: the blocks holding the active wallet's coins. Tap a block to go there, or a coin
   to trace it.
 - **Go to block height**
+- **Look up transaction**: type or paste a transaction ID (or a link with one in it). See below.
 - **Chain dashboard**
 - **Famous blocks and coins**
 
-On a pruned node, older blocks only have their header left, and they're marked **PRUNED**. Fiat amounts
+Mainnet blocks on the public Patoshi list are marked **PATOSHI**: 21,953 blocks from 2009 and 2010 that a
+pattern ties to one miner, widely believed to be Satoshi. The list comes with the app, so nothing is looked up.
+It's an estimate from [public research](https://github.com/jlopp/bitcoin-utils), and some blocks on it are disputed.
+
+On a pruned node, older blocks only have their header left, and they're marked **PRUNED** (unless they have another mark). Fiat amounts
 use today's exchange rate, even on old blocks.
 
 ## The block map
@@ -43,9 +48,19 @@ It's many megabytes, so over Tor it loads when you ask.
   it's been spent. Bitcoin Core keeps no index of spends, so one spent in a block can't be followed
   forward from here. [Fully Noded Server](https://github.com/Fonta1n3/FullyNoded-Server) can find it.
 
+### Looking up a transaction by its ID
+
+In the explorer it's under **⋯ › Look up transaction**. In the transaction verifier it's under
+**+ › Transaction ID**, or paste the ID with **Paste Text**.
+
+A node without `txindex` can't search every block. Fully Noded finds the transaction anyway if it's in the
+mempool, belongs to the active wallet, or has an unspent coin among its first ten outputs. Otherwise it offers
+to ask Esplora over Tor, which will see which transaction you're looking for. Esplora says which block holds
+it and your node supplies the rest, unless that block is pruned.
+
 ## Famous blocks and coins
 
-Satoshi's coins, the genesis address, the Mt. Gox theft and more, plus landmark blocks. Tap a coin to
+Satoshi's coins, the Patoshi blocks, the genesis address, the Mt. Gox theft and more, plus landmark blocks. Tap a coin to
 check its balance against your node's own UTXO set: it takes about a minute and works on a pruned node.
 The genesis address has so many tiny coins that it's only offered off Tor. These are mainnet only.
 

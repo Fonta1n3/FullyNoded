@@ -245,6 +245,33 @@ final class BlockExplorerTests: XCTestCase {
         XCTAssertNil(ExplorerFamous.ScanResult(response: ["success": false, "total_amount": 1.0]))
     }
 
+    func testTxidIsFoundInWhatWasPasted() {
+        let txid = String(repeating: "0a", count: 32)
+        XCTAssertEqual(ExplorerTxid.parse(txid), txid)
+        XCTAssertEqual(ExplorerTxid.parse("  \(txid.uppercased())\n"), txid)
+        XCTAssertEqual(ExplorerTxid.parse("https://mempool.space/tx/\(txid)#vout=0"), txid)
+        XCTAssertNil(ExplorerTxid.parse(""))
+        XCTAssertNil(ExplorerTxid.parse(String(txid.dropLast())))
+        // Part of a longer hex string, such as a raw transaction, isn't an id.
+        XCTAssertNil(ExplorerTxid.parse(txid + "00"))
+    }
+
+    func testFamousCoinsCanBeOpened() {
+        for coin in ExplorerFamous.coins {
+            XCTAssertTrue((coin.descriptor == nil) != (coin.block == nil), coin.title)
+        }
+    }
+
+    func testPatoshiBlocks() {
+        XCTAssertEqual(ExplorerPatoshi.parse("# 7 8\n3-5 9\n12\n"), IndexSet([3, 4, 5, 9, 12]))
+        let heights = ExplorerPatoshi.heights
+        XCTAssertEqual(heights.count, 21_953)
+        XCTAssertEqual(heights.first, ExplorerFamous.patoshiFirst)
+        XCTAssertEqual(heights.last, ExplorerFamous.patoshiLast)
+        XCTAssertTrue(heights.contains(9))
+        for other in [0, 1, 2, 12, 170] { XCTAssertFalse(heights.contains(other), "\(other)") }
+    }
+
     func testFamousBlocksAreInOrder() {
         let heights = ExplorerFamous.blocks.map(\.height)
         XCTAssertEqual(heights, heights.sorted())

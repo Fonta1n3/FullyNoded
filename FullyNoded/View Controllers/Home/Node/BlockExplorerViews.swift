@@ -292,17 +292,18 @@ final class ExplorerBlockCell: UICollectionViewCell {
     }
 
     /// `miner`: known once this block has been opened. `isYours`: the active wallet has a
-    /// transaction in it. `isPruned`: the node no longer has its transactions.
+    /// transaction in it. `isPatoshi`: on the public list, and shown over `isPruned`, which nearly
+    /// every such block also is on a pruned node. `isPruned`: the node no longer has its transactions.
     func configure(height: Int, summary: ExplorerBlockSummary?, selected: Bool, accent: UIColor,
-                   miner: String? = nil, isYours: Bool = false, isSolo: Bool = false, isPruned: Bool = false) {
+                   miner: String? = nil, isYours: Bool = false, isSolo: Bool = false, isPatoshi: Bool = false, isPruned: Bool = false) {
         minerLabel.text = miner
         minerLabel.isHidden = miner == nil
-        tagLabel.isHidden = !isYours && !isSolo && !isPruned
-        tagLabel.text = isYours ? "YOUR TX" : isSolo ? "SOLO WIN" : "PRUNED"
-        tagLabel.textColor = isYours || isSolo ? WalletTheme.bg : WalletTheme.dim
+        tagLabel.isHidden = !isYours && !isSolo && !isPatoshi && !isPruned
+        tagLabel.text = isYours ? "YOUR TX" : isSolo ? "SOLO WIN" : isPatoshi ? "PATOSHI" : "PRUNED"
+        tagLabel.textColor = isYours || isSolo ? WalletTheme.bg : isPatoshi ? ExplorerBlockBurst.gold : WalletTheme.dim
         tagLabel.backgroundColor = isYours ? accent : isSolo ? ExplorerBlockBurst.gold : .clear
         tagLabel.layer.borderWidth = isYours || isSolo ? 0 : 1
-        tagLabel.layer.borderColor = WalletTheme.dim.cgColor
+        tagLabel.layer.borderColor = (isPatoshi ? ExplorerBlockBurst.gold : WalletTheme.dim).cgColor
         heightLabel.text = height.withCommas
         heightLabel.textColor = selected ? accent : WalletTheme.text
         let rate = summary?.medianFeeRate
@@ -331,6 +332,7 @@ final class ExplorerBlockCell: UICollectionViewCell {
             + (sizeLabel.text.map { ", \($0)" } ?? "")
             + (fiatLabel.text.map { ", \($0.replacingOccurrences(of: "\n", with: ", ")) at today's rate" } ?? "")
             + (isSolo ? ", won by a solo miner" : "")
+            + (isPatoshi ? ", probably mined by Patoshi" : "")
             + (miner.map { ", mined by \($0)" } ?? "") + (isYours ? ", contains your transaction" : "") + (isPruned ? ", pruned" : "")
     }
 }

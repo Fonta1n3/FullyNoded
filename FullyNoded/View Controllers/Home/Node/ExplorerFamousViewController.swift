@@ -93,6 +93,8 @@ final class ExplorerFamousViewController: UIViewController, UITableViewDataSourc
             let status: String
             if scanning == coin.title {
                 status = "Scanning your node's UTXO set, about a minute…"
+            } else if coin.descriptor == nil {
+                status = "Tap to see the first block"
             } else if let result = results[coin.title] {
                 status = result
             } else if coin.isLarge && !service.isFastConnection {
@@ -100,7 +102,7 @@ final class ExplorerFamousViewController: UIViewController, UITableViewDataSourc
             } else {
                 status = "Tap to check the balance"
             }
-            cell.configure(title: coin.title, detail: coin.detail, status: status, icon: scanning == coin.title ? "hourglass" : "magnifyingglass", tint: tint)
+            cell.configure(title: coin.title, detail: coin.detail, status: status, icon: scanning == coin.title ? "hourglass" : coin.descriptor == nil ? "cube" : "magnifyingglass", tint: tint)
         default:
             let block = blocks[indexPath.row]
             cell.configure(title: "\(block.height.withCommas) · \(block.title)", detail: block.detail, status: nil, icon: "cube", tint: tint)
@@ -113,7 +115,13 @@ final class ExplorerFamousViewController: UIViewController, UITableViewDataSourc
         switch Section(rawValue: indexPath.section) {
         case .coins:
             guard isMainnet else { return }
-            scan(ExplorerFamous.coins[indexPath.row])
+            let coin = ExplorerFamous.coins[indexPath.row]
+            if let block = coin.block {
+                impact()
+                onBlock(block)
+            } else {
+                scan(coin)
+            }
         default:
             impact()
             onBlock(blocks[indexPath.row].height)
@@ -121,11 +129,11 @@ final class ExplorerFamousViewController: UIViewController, UITableViewDataSourc
     }
 
     private func scan(_ coin: ExplorerFamous.Coin) {
-        guard scanning == nil, results[coin.title] == nil, !coin.isLarge || service.isFastConnection else { return }
+        guard let descriptor = coin.descriptor, scanning == nil, results[coin.title] == nil, !coin.isLarge || service.isFastConnection else { return }
         impact()
         scanning = coin.title
         table.reloadData()
-        service.call(.scantxoutset(Scan_Tx_Out(["action": "start", "scanobjects": [coin.descriptor]]))) { [weak self] response, error in
+        service.call(.scantxoutset(Scan_Tx_Out(["action": "start", "scanobjects": [descriptor]]))) { [weak self] response, error in
             guard let self = self else { return }
             self.scanning = nil
             if let scan = (response as? [String: Any]).flatMap({ ExplorerFamous.ScanResult(response: $0) }) {

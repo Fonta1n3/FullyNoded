@@ -82,6 +82,7 @@ final class BlockExplorerViewController: UIViewController {
         // One button that opens into the rest, which leaves the title room to say what app this is.
         var actions = [
             UIAction(title: "Go to block height", image: UIImage(systemName: "number")) { [weak self] _ in self?.jumpTapped() },
+            UIAction(title: "Look up transaction", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in self?.lookUpTapped() },
             UIAction(title: "Chain dashboard", image: UIImage(systemName: "chart.xyaxis.line")) { [weak self] _ in self?.dashboardTapped() },
             UIAction(title: "Famous blocks and coins", image: UIImage(systemName: "sparkles")) { [weak self] _ in self?.famousTapped() }
         ]
@@ -594,6 +595,14 @@ final class BlockExplorerViewController: UIViewController {
         present(alert, animated: true)
     }
 
+    private func lookUpTapped() {
+        promptForTransactionId(service: service) { [weak self] tx, raw in
+            guard let self = self else { return }
+            let detail = TransactionExplorerViewController(service: self.service, tx: tx, raw: raw)
+            self.navigationController?.pushViewController(detail, animated: true)
+        }
+    }
+
     private func openTransaction(_ txid: String) {
         impact()
         var blockhash: String?
@@ -637,6 +646,11 @@ final class BlockExplorerViewController: UIViewController {
         return rows
     }
 
+    /// The list is of mainnet blocks: the same heights mean nothing on another chain.
+    private func isPatoshi(_ height: Int) -> Bool {
+        tip?.chain == "main" && ExplorerPatoshi.heights.contains(height)
+    }
+
     private func statsRows() -> [(String, String)] {
         guard let selected = selected else { return [] }
         if isPendingSelected {
@@ -663,7 +677,9 @@ final class BlockExplorerViewController: UIViewController {
         }
         var rows: [(String, String)] = []
         let summary = service.cachedSummary(selected)
-        if let miner = service.cachedMiner(selected) {
+        if isPatoshi(selected) {
+            rows.append(("Mined by", "Probably Patoshi"))
+        } else if let miner = service.cachedMiner(selected) {
             rows.append((miner.isKnown ? "Mined by" : "Coinbase tag", miner.name))
         }
         if case .loaded(let detail) = detail {
@@ -732,6 +748,7 @@ extension BlockExplorerViewController: UICollectionViewDataSource, UICollectionV
                            miner: service.cachedMiner(item)?.name,
                            isYours: wallet?.heights.contains(item) == true,
                            isSolo: service.isCachedSolo(item),
+                           isPatoshi: isPatoshi(item),
                            isPruned: pruneHeight.map { item < $0 } ?? false)
         }
     }

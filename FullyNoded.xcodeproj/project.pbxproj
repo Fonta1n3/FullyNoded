@@ -87,6 +87,7 @@
 		59C8DBCD3065AF490074762F /* SilentPaymentSend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C8DBCC3065AF490074762F /* SilentPaymentSend.swift */; };
 		59C8DBD03065AF490074762F /* SilentPaymentSpend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C8DBCF3065AF490074762F /* SilentPaymentSpend.swift */; };
 		59D7BB0D30282D3100530445 /* Security.md in Resources */ = {isa = PBXBuildFile; fileRef = 59D7BB0C30282D3100530445 /* Security.md */; };
+		AC7100522E9F000100A1B2C3 /* PatoshiBlocks.txt in Resources */ = {isa = PBXBuildFile; fileRef = AC7100532E9F000100A1B2C3 /* PatoshiBlocks.txt */; };
 		59DEFD92301497230021F041 /* Timelocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59DEFD91301497230021F041 /* Timelocks.swift */; };
 		5EDE9566EA0DFBE6A70B8FE8 /* VerifyTransactionViewController+Insight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 609B385D8698675DE5A550C2 /* VerifyTransactionViewController+Insight.swift */; };
 		679139481583C260AA3DA6B7 /* Payjoin.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA0F9643F53DB3539B93122D /* Payjoin.swift */; };
@@ -448,6 +449,7 @@
 		EA0F9643F53DB3539B93122D /* Payjoin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Payjoin.swift; sourceTree = "<group>"; };
 		EF2013530A0E2D6D76831A39 /* NostrConnectDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrConnectDisplay.swift; sourceTree = "<group>"; };
 		F1C43969BFBBBDB5349F9889 /* BlockExplorerModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockExplorerModels.swift; sourceTree = "<group>"; };
+		AC7100532E9F000100A1B2C3 /* PatoshiBlocks.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = PatoshiBlocks.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -649,6 +651,7 @@
 				D0C20ED124A6DB9D00C62AA4 /* BlockchainInfo.swift */,
 				D0C20ED324A6DFE500C62AA4 /* PeerInfo.swift */,
 				F1C43969BFBBBDB5349F9889 /* BlockExplorerModels.swift */,
+				AC7100532E9F000100A1B2C3 /* PatoshiBlocks.txt */,
 				D0C20ED524A6E19600C62AA4 /* NetworkInfo.swift */,
 				D0C20ED724A6E2FF00C62AA4 /* MiningInfo.swift */,
 				D0C20ED924A6E46E00C62AA4 /* Uptime.swift */,
@@ -1228,6 +1231,7 @@
 				D0DE292B22BCFE9900D9EBCF /* Readme.md in Resources */,
 				D00B9A352111427200E8B95A /* LaunchScreen.storyboard in Resources */,
 				59D7BB0D30282D3100530445 /* Security.md in Resources */,
+				AC7100522E9F000100A1B2C3 /* PatoshiBlocks.txt in Resources */,
 				D00B9A322111427200E8B95A /* Assets.xcassets in Resources */,
 				D049CB3924C7EFDF0039711B /* iTunesArtwork@2x.png in Resources */,
 				AC7100052E9F000100A1B2C3 /* LaunchBrand@2x.png in Resources */,
@@ -1726,7 +1730,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.1;
+				MARKETING_VERSION = 3.0.2;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fontaine.FullyNoded;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.fontaine.fullynodedmacos;
@@ -1777,7 +1781,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.1;
+				MARKETING_VERSION = 3.0.2;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fontaine.FullyNoded;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.fontaine.fullynodedmacos;

@@ -68,9 +68,42 @@ extension VerifyTransactionViewController {
                 self.scanQr()
             }))
             
+            alert.addAction(UIAlertAction(title: "Transaction ID", style: .default, handler: { [weak self] action in
+                guard let self = self else { return }
+                self.promptForTransactionId(service: self.insightService) { [weak self] tx, raw in self?.showLookedUp(tx, raw: raw) }
+            }))
+            
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: { action in }))
             alert.popoverPresentationController?.sourceView = self.view
             self.present(alert, animated: true) {}
+        }
+    }
+
+    /// A transaction found by its id: already sent, so there's nothing to sign or broadcast.
+    private func showLookedUp(_ tx: ExplorerTx, raw: [String: Any]) {
+        guard let hex = RPCValue.string(raw["hex"]) else {
+            showAlert(vc: self, title: "Can't open this transaction", message: "Your node didn't return the raw transaction.")
+            return
+        }
+        reset()
+        signedRawTx = hex
+        alreadyBroadcast = true
+        confs = tx.confirmations
+        for input in raw["vin"] as? [[String: Any]] ?? [] {
+            guard let txid = RPCValue.string(input["txid"]), let vout = RPCValue.int(input["vout"]),
+                  let prevout = input["prevout"] as? [String: Any] else { continue }
+            lookedUpPrevouts["\(txid):\(vout)"] = prevout
+        }
+        disableSendButton()
+        disableBumpButton()
+        enableExportButton()
+        load()
+        guard tx.confirmations == 0 else { return }
+        // Only a payment from the active wallet can have its fee bumped.
+        insightService.call(.gettransaction(Get_Tx(["txid": tx.txid]))) { [weak self] response, _ in
+            guard let self = self, self.signedRawTx == hex else { return }
+            let details = (response as? [String: Any])?["details"] as? [[String: Any]] ?? []
+            if details.contains(where: { $0["category"] as? String == "send" }) { self.enableBumpFeeButton() }
         }
     }
 
@@ -101,6 +134,10 @@ extension VerifyTransactionViewController {
 
     func processPastedString(_ string: String) {
         let processed = string.condenseWhitespace()
+        if let txid = ExplorerTxid.parse(processed) {
+            lookUpTransaction(txid: txid, service: insightService) { [weak self] tx, raw in self?.showLookedUp(tx, raw: raw) }
+            return
+        }
         reset()
         if Keys.validPsbt(processed) {
             enableExportButton()

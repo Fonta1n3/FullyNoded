@@ -582,3 +582,82 @@ private final class ExplorerEndpointCell: UITableViewCell {
         UIView.animate(withDuration: 1.2, delay: 0.2, options: [.curveEaseOut]) { self.flashView.alpha = 0 }
     }
 }
+
+// MARK: - Look up by id
+
+extension UIViewController {
+    /// Asks for a transaction id, then finds the transaction (see `lookUpTransaction`).
+    func promptForTransactionId(service: BlockExplorerService, onFound: @escaping (ExplorerTx, [String: Any]) -> Void) {
+        let alert = UIAlertController(title: "Look up a transaction", message: "Type or paste its transaction ID.", preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "Transaction ID"
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.spellCheckingType = .no
+            field.clearButtonMode = .whileEditing
+            field.accessibilityIdentifier = "txid.field"
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Look up", style: .default) { [weak self, weak alert] _ in
+            guard let self = self else { return }
+            guard let txid = ExplorerTxid.parse(alert?.textFields?.first?.text ?? "") else {
+                showAlert(vc: self, title: "Not a transaction ID", message: "A transaction ID is 64 characters, 0 to 9 and a to f.")
+                return
+            }
+            self.lookUpTransaction(txid: txid, service: service, onFound: onFound)
+        })
+        present(alert, animated: true)
+    }
+
+    /// Looks on the node first. If it can't find the transaction, offers to ask Esplora.
+    func lookUpTransaction(txid: String, service: BlockExplorerService, onFound: @escaping (ExplorerTx, [String: Any]) -> Void) {
+        showActivity("looking up transaction...")
+        service.lookUp(txid: txid) { [weak self] result in
+            guard let self = self else { return }
+            self.hideActivity()
+            // Left the screen meanwhile.
+            guard self.view.window != nil else { return }
+            switch result {
+            case .success(let (tx, raw)):
+                onFound(tx, raw)
+            case .failure(let error):
+                self.offerEsploraLookup(txid: txid, after: error, service: service, onFound: onFound)
+            }
+        }
+    }
+
+    private func offerEsploraLookup(txid: String, after error: ExplorerError, service: BlockExplorerService,
+                                    onFound: @escaping (ExplorerTx, [String: Any]) -> Void) {
+        var message = error.message
+        if error.isNotFound {
+            message = "It isn't in your node's mempool or the active wallet, and your node can only search every block if it runs with txindex."
+        } else if error.isPruned {
+            message = "Your node has pruned the block holding it."
+        }
+        guard error.isNotFound || error.isPruned,
+              let network = WalletLogic.shared.bdkNetwork(), EsploraAPI.apiBase(network: network) != nil else {
+            showAlert(vc: self, title: "Can't find this transaction", message: message)
+            return
+        }
+        let alert = UIAlertController(title: "Your node can't find it",
+                                      message: message + "\n\nYou can ask Esplora over Tor instead. It will see which transaction you're looking for.",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Ask Esplora", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            self.showActivity("asking Esplora...")
+            service.lookUpWithEsplora(txid: txid) { [weak self] result in
+                guard let self = self else { return }
+                self.hideActivity()
+                guard self.view.window != nil else { return }
+                switch result {
+                case .success(let (tx, raw)):
+                    onFound(tx, raw)
+                case .failure(let error):
+                    showAlert(vc: self, title: "Can't find this transaction", message: error.message)
+                }
+            }
+        })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
+}

@@ -58,6 +58,9 @@ class VerifyTransactionViewController: UIViewController, UINavigationControllerD
     /// Top of the table otherwise: will it confirm, or what a PSBT needs next (+Insight).
     var insightCard: WalletInsightCard?
     let insightService = BlockExplorerService()
+    /// What a transaction found by its id spends ("txid:vout"), which came with it: without
+    /// txindex the node couldn't be asked for these again.
+    var lookedUpPrevouts: [String: [String: Any]] = [:]
     /// Silent payment outputs found for inputs of this transaction ("txid:vout" lowercase), so
     /// signing doesn't fetch and scan them again.
     var silentPaymentOwned: [String: SilentPaymentSpend.OwnedOutput] = [:]
@@ -174,6 +177,7 @@ class VerifyTransactionViewController: UIViewController, UINavigationControllerD
         inputTableArray.removeAll()
         esploraLookupsRunning.removeAll()
         silentPaymentOwned.removeAll()
+        lookedUpPrevouts.removeAll()
         outputArray.removeAll()
         index = 0
         inputTotal = 0.0

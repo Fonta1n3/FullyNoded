@@ -135,6 +135,15 @@ struct ExplorerMapTx {
     }
 }
 
+enum ExplorerTxid {
+    /// The transaction id in what someone typed or pasted: the id alone, or a link holding one.
+    static func parse(_ text: String) -> String? {
+        let pattern = "(?<![0-9a-zA-Z])[0-9a-fA-F]{64}(?![0-9a-zA-Z])"
+        guard let range = text.range(of: pattern, options: .regularExpression) else { return nil }
+        return text[range].lowercased()
+    }
+}
+
 /// `getrawtransaction` verbosity 2: a transaction with what each input spends.
 struct ExplorerTx {
     struct Input {
@@ -367,12 +376,36 @@ enum ExplorerKnownAddress {
     static func note(for address: String) -> (name: String, detail: String)? { known[address] }
 }
 
+/// The mainnet blocks on the public Patoshi list, from PatoshiBlocks.txt. The list is an estimate.
+enum ExplorerPatoshi {
+    static let heights: IndexSet = {
+        guard let url = Bundle.main.url(forResource: "PatoshiBlocks", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return parse(text)
+    }()
+
+    /// Single heights and inclusive ranges ("3-11 13-27 30"), with # comment lines.
+    static func parse(_ text: String) -> IndexSet {
+        var heights = IndexSet()
+        for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+            for entry in line.split(separator: " ") {
+                let ends = entry.split(separator: "-").compactMap { Int($0) }
+                guard let first = ends.first, let last = ends.last, first <= last else { continue }
+                heights.insert(integersIn: first...last)
+            }
+        }
+        return heights
+    }
+}
+
 /// Blocks and coins worth a look. Each coin is checked live, against the node's own UTXO set.
 enum ExplorerFamous {
     struct Coin {
         let title: String
         let detail: String
-        let descriptor: String
+        /// What to scan for. nil: thousands of separate block rewards, so it opens `block` instead.
+        var descriptor: String?
+        var block: Int?
         /// So many outputs that the reply is many megabytes: not over Tor.
         var isLarge = false
     }
@@ -383,10 +416,17 @@ enum ExplorerFamous {
         let detail: String
     }
 
+    /// The first and last blocks on the public Patoshi list.
+    static let patoshiFirst = 3
+    static let patoshiLast = 49_973
+
     static let coins: [Coin] = [
         Coin(title: "Satoshi's coins (block 1)",
              detail: "The first block mined after genesis, widely believed to be Satoshi's. Never spent. Anything above 50 BTC is dust people sent later.",
              descriptor: "pk(0496b538e853519c726a2c91e61ec11600ae1390813a627c66fb8be7947be63c52da7589379515d4e0a604f8141781e62294721166bf621e73a82cbf2342c858ee)"),
+        Coin(title: "Patoshi coins",
+             detail: "About 1.1 million BTC from some 22,000 blocks mined in 2009 and 2010. A pattern in those blocks points to one miner, widely believed to be Satoshi. Almost none has ever moved.",
+             block: patoshiFirst),
         Coin(title: "Genesis address",
              detail: "The first block's address. Its own 50 BTC can never be spent, so this is only tributes people sent.",
              descriptor: "addr(1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa)", isLarge: true),
@@ -404,7 +444,10 @@ enum ExplorerFamous {
     static let blocks: [Block] = [
         Block(height: 0, title: "Genesis", detail: "Where it all began, January 2009."),
         Block(height: 1, title: "Block 1", detail: "The first block mined after genesis."),
+        Block(height: patoshiFirst, title: "First Patoshi block", detail: "The first of some 22,000 that a pattern ties to one miner, widely believed to be Satoshi."),
+        Block(height: 9, title: "Patoshi block 9", detail: "Its 50 BTC funded the first transaction, to Hal Finney in block 170."),
         Block(height: 170, title: "First transaction", detail: "Satoshi sends Hal Finney 10 BTC."),
+        Block(height: patoshiLast, title: "Last Patoshi block", detail: "The last one on the public list, 2010. The pattern is harder to tell apart by then."),
         Block(height: 57_043, title: "Bitcoin Pizza", detail: "10,000 BTC for two pizzas, May 2010."),
         Block(height: 74_638, title: "Value overflow", detail: "A bug created 184 billion BTC. Fixed within hours by a new chain."),
         Block(height: 210_000, title: "First halving", detail: "The reward drops from 50 to 25 BTC, 2012."),
