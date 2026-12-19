@@ -71,6 +71,13 @@ final class HDKey_: ModelObject {
         SPHashFN.hash160(publicKeyData ?? Data()).prefix(4)
     }
 
+    /// True when the origin's source fingerprint is this key's own. It's meant to be the master
+    /// key's, and only a master key (no derivation steps) is its own master.
+    var originNamesItself: Bool {
+        guard let origin = origin, let source = origin.sourceFingerprint, !origin.steps.isEmpty else { return false }
+        return source == keyFingerprintData.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+    }
+
     /// BIP32 base58check serialization (xpub / tpub / xprv / tprv), nil without a chain
     /// code. The network comes from `useInfo`, else the app's current chain.
     var base58: String? {

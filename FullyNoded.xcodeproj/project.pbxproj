@@ -87,7 +87,6 @@
 		59C8DBCD3065AF490074762F /* SilentPaymentSend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C8DBCC3065AF490074762F /* SilentPaymentSend.swift */; };
 		59C8DBD03065AF490074762F /* SilentPaymentSpend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C8DBCF3065AF490074762F /* SilentPaymentSpend.swift */; };
 		59D7BB0D30282D3100530445 /* Security.md in Resources */ = {isa = PBXBuildFile; fileRef = 59D7BB0C30282D3100530445 /* Security.md */; };
-		AC7100522E9F000100A1B2C3 /* PatoshiBlocks.txt in Resources */ = {isa = PBXBuildFile; fileRef = AC7100532E9F000100A1B2C3 /* PatoshiBlocks.txt */; };
 		59DEFD92301497230021F041 /* Timelocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59DEFD91301497230021F041 /* Timelocks.swift */; };
 		5EDE9566EA0DFBE6A70B8FE8 /* VerifyTransactionViewController+Insight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 609B385D8698675DE5A550C2 /* VerifyTransactionViewController+Insight.swift */; };
 		679139481583C260AA3DA6B7 /* Payjoin.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA0F9643F53DB3539B93122D /* Payjoin.swift */; };
@@ -121,6 +120,8 @@
 		AC7100162E9F000100A1B2C3 /* VerifyTransactionViewController+Cells.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7100172E9F000100A1B2C3 /* VerifyTransactionViewController+Cells.swift */; };
 		AC7100202E9F000100A1B2C3 /* PSBTInputStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7100212E9F000100A1B2C3 /* PSBTInputStatus.swift */; };
 		AC7100302E9F000100A1B2C3 /* WalletTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7100312E9F000100A1B2C3 /* WalletTheme.swift */; };
+		AC7100522E9F000100A1B2C3 /* PatoshiBlocks.txt in Resources */ = {isa = PBXBuildFile; fileRef = AC7100532E9F000100A1B2C3 /* PatoshiBlocks.txt */; };
+		AC7100542E9F000100A1B2C3 /* URImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7100552E9F000100A1B2C3 /* URImportTests.swift */; };
 		B28927A1755D37F295A130FB /* NostrRPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10E17438B90E6F2A4BBAC3ED /* NostrRPC.swift */; };
 		CBE2505D71080F9FACBF455A /* NostrConnect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50494768A63A26CBE2C24D98 /* NostrConnect.swift */; };
 		D00B9A282111427200E8B95A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D00B9A272111427200E8B95A /* AppDelegate.swift */; };
@@ -355,6 +356,8 @@
 		AC7100172E9F000100A1B2C3 /* VerifyTransactionViewController+Cells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VerifyTransactionViewController+Cells.swift"; sourceTree = "<group>"; };
 		AC7100212E9F000100A1B2C3 /* PSBTInputStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PSBTInputStatus.swift; sourceTree = "<group>"; };
 		AC7100312E9F000100A1B2C3 /* WalletTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletTheme.swift; sourceTree = "<group>"; };
+		AC7100532E9F000100A1B2C3 /* PatoshiBlocks.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = PatoshiBlocks.txt; sourceTree = "<group>"; };
+		AC7100552E9F000100A1B2C3 /* URImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URImportTests.swift; sourceTree = "<group>"; };
 		B5EB078088F36507E355E960 /* BlockExplorerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockExplorerViews.swift; sourceTree = "<group>"; };
 		B86BD2D60DE74CBF38D87C80 /* OfflinePsbtViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflinePsbtViewController.swift; sourceTree = "<group>"; };
 		B934538A23035E7EAD5EA115 /* ExplorerFamousViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplorerFamousViewController.swift; sourceTree = "<group>"; };
@@ -449,7 +452,6 @@
 		EA0F9643F53DB3539B93122D /* Payjoin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Payjoin.swift; sourceTree = "<group>"; };
 		EF2013530A0E2D6D76831A39 /* NostrConnectDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrConnectDisplay.swift; sourceTree = "<group>"; };
 		F1C43969BFBBBDB5349F9889 /* BlockExplorerModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockExplorerModels.swift; sourceTree = "<group>"; };
-		AC7100532E9F000100A1B2C3 /* PatoshiBlocks.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = PatoshiBlocks.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -817,6 +819,7 @@
 				AB52B0012F00000000000002 /* SeedWordTests.swift */,
 				D3671EE8832C093F1930BDCC /* PeerInfoTests.swift */,
 				11FCDB8F37016F5C01E82003 /* BlockExplorerTests.swift */,
+				AC7100552E9F000100A1B2C3 /* URImportTests.swift */,
 				04C9E2A5BB5EC582DFADA2CC /* ExplorerDataDecoderTests.swift */,
 				BFC4210A28FE710567916316 /* WalletInsightsTests.swift */,
 				AB52B0012F00000000000003 /* KeyDerivationTests.swift */,
@@ -1502,6 +1505,7 @@
 				AB52B0012F00000000000102 /* SeedWordTests.swift in Sources */,
 				4B2C1D32DA337AE18E0063AC /* PeerInfoTests.swift in Sources */,
 				92A20A6B796188FA6CC0CC2E /* BlockExplorerTests.swift in Sources */,
+				AC7100542E9F000100A1B2C3 /* URImportTests.swift in Sources */,
 				3340790D00263B47E8B44C2F /* ExplorerDataDecoderTests.swift in Sources */,
 				9EB65712B51A33ED578582BA /* WalletInsightsTests.swift in Sources */,
 				AB52B0012F00000000000103 /* KeyDerivationTests.swift in Sources */,
@@ -1730,7 +1734,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.2;
+				MARKETING_VERSION = 3.0.3;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fontaine.FullyNoded;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.fontaine.fullynodedmacos;
@@ -1781,7 +1785,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.2;
+				MARKETING_VERSION = 3.0.3;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fontaine.FullyNoded;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.fontaine.fullynodedmacos;

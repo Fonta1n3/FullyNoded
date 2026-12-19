@@ -140,6 +140,7 @@ class URHelper {
         guard let ur = try? UR(urString: urString) else { return ((nil, "Unable to convert string to UR."))}
         
         guard case let CBOR.tagged(tag, taggedCbor) = ur.cbor else { return((nil, "Unable to convert ")) }
+        guard !hdkeys(in: ur.cbor).contains(where: \.originNamesItself) else { return (nil, originNamesItselfError) }
         
         switch tag {
         case 400:
@@ -387,127 +388,90 @@ class URHelper {
         }
     }
     
+    /// A crypto-account (BCR-2020-015): a master key fingerprint and the outputs derived from it.
+    ///
+    /// Every key in an account comes from that one master key, so the account's fingerprint is the
+    /// one used, whatever each key's own origin says. AirGap Vault writes the key's own fingerprint
+    /// (HASH160 of the account xpub) into the origin, where the master's should be. Taken from there,
+    /// the wallet's addresses are right but signers can't find the key in a PSBT.
     static func parseCryptoAccount(_ urString: String) -> (descriptors: [String]?, error: String?) {
-        guard let ur = try? UR(urString: urString) else { return ((nil, "Unable to convert string to UR."))}
-        
-        guard case let CBOR.map(dict) = ur.cbor else {
-            
-            return (nil, "Error decoding account UR.")
+        guard let ur = try? UR(urString: urString) else { return (nil, "Unable to convert string to UR.") }
+        guard case let CBOR.map(account) = ur.cbor else { return (nil, "Error decoding account UR.") }
+        guard case let CBOR.unsigned(fingerprint) = account.get(1) ?? CBOR.null,
+              fingerprint != 0, fingerprint <= UInt32.max else {
+            return (nil, "Unable to decode the master key fingerprint.")
         }
-        
-        var error:String?
-        var xfp:String?
-        var descriptorArray:[String] = []
-        var arrayToReturn:[String]?
-        
-        for (key, value) in dict {
-            
-            switch key {
-            case 1:
-                guard case let CBOR.unsigned(fingerprint) = value else {
-                    error = "Unable to decode the master key fingerprint."
-                    fallthrough
-                }
-                
-                xfp = String(Int(fingerprint), radix: 16)
-                
-            case 2:
-                guard case let CBOR.array(accounts) = value else { fallthrough }
-                
-                for (i, elem) in accounts.enumerated() {
-                    if case let CBOR.tagged(tag, taggedCbor) = elem {
-                        switch tag {
-                            
-                        case 400:
-                            // script-hash
-                            if case let CBOR.tagged(embeddedTag, embeddedCbor) = taggedCbor {
-                                switch embeddedTag {
-                                case 404:
-                                    // sh(wpkh())
-                                    if let key = try? HDKey_(taggedCBOR: embeddedCbor),
-                                       let origin = key.origin,
-                                       let extKey = key.base58 {
-                                        
-                                        if let _ = origin.sourceFingerprint {
-                                            descriptorArray.append("sh(wpkh([\(origin)]\(extKey)/0/*))")
-                                        } else {
-                                            descriptorArray.append("sh(wpkh([_xfp_/\(origin)]\(extKey)/0/*))")
-                                        }
-                                    }
-                            
-                                case 401:
-                                    // sh(wsh())
-                                    let (descArray, errorCheck) = parseSHWSHCbor(embeddedCbor: embeddedCbor)
-                                    arrayToReturn = descArray
-                                    error = errorCheck
-                                    
-                                default:
-                                    break
-                                }
-                            }
-                            
-                        case 401:
-                            // wsh()
-                            let (descArray, errorCheck) = parseWSHCbor(taggedCbor: taggedCbor)
-                            arrayToReturn = descArray
-                            error = errorCheck
-                            
-                        case 403:
-                            // pkh()
-                            if let key = try? HDKey_(taggedCBOR: taggedCbor),
-                               let origin = key.origin,
-                               let extKey = key.base58 {
-                                
-                                if let _ = origin.sourceFingerprint {
-                                    descriptorArray.append("pkh([\(origin)]\(extKey)/0/*)")
-                                } else {
-                                    descriptorArray.append("pkh([_xfp_/\(origin)]\(extKey)/0/*)")
-                                }
-                            }
-                            
-                        case 404:
-                            // wpkh()
-                            if let key = try? HDKey_(taggedCBOR: taggedCbor),
-                               let origin = key.origin,
-                               let extKey = key.base58 {
-                                                                
-                                if let _ = origin.sourceFingerprint {
-                                    descriptorArray.append("wpkh([\(origin)]\(extKey)/0/*)")
-                                } else {
-                                    descriptorArray.append("wpkh([_xfp_/\(origin)]\(extKey)/0/*)")
-                                }
-                            }
-                            
-                        default:
-                            break
-                        }
-                    }
-                    
-                    if i + 1 == accounts.count, let xfp = xfp {
-                        for (d, descriptor) in descriptorArray.enumerated() {
-                            let desc = descriptor.replacingOccurrences(of: "_xfp_", with: xfp)
-                            descriptorArray[d] = desc
-                            
-                            if d + 1 == descriptorArray.count {
-                                arrayToReturn = descriptorArray
-                            }
-                        }
-                    }
-                }
-            default:
-                break
-            }
+        guard case let CBOR.array(outputs) = account.get(2) ?? CBOR.null, !outputs.isEmpty else {
+            return (nil, "This account QR has no keys in it.")
         }
-                
-        return (arrayToReturn, error)
+        let descriptors = outputs.compactMap { accountDescriptor($0, masterFingerprint: UInt32(fingerprint)) }
+        guard !descriptors.isEmpty else {
+            return (nil, "None of the address types in this account QR are supported. Please let us know about it on Twitter, Github or Telegram.")
+        }
+        return (descriptors, nil)
     }
-        
+
+    /// One output of a crypto-account as a descriptor, with the account's master fingerprint.
+    static func accountDescriptor(_ output: CBOR, masterFingerprint: UInt32) -> String? {
+        func key(_ taggedKey: CBOR) -> String? {
+            guard let hdkey = try? HDKey_(taggedCBOR: taggedKey),
+                  let xpub = hdkey.base58,
+                  let origin = hdkey.origin, !origin.steps.isEmpty else { return nil }
+            let path = DerivationPath(steps: origin.steps).description
+            let children = hdkey.children.map { "/" + DerivationPath(steps: $0.steps).description } ?? "/0/*"
+            return "[\(fingerprintHex(masterFingerprint))/\(path)]\(xpub)\(children)"
+        }
+        guard case let CBOR.tagged(tag, script) = output else { return nil }
+        switch tag {
+        case 403: return key(script).map { "pkh(\($0))" }
+        case 404: return key(script).map { "wpkh(\($0))" }
+        case 409: return key(script).map { "tr(\($0))" }
+        case 401: return key(script).map { "wsh(\($0))" }
+        case 400:
+            guard case let CBOR.tagged(innerTag, inner) = script else { return nil }
+            switch innerTag {
+            case 404: return key(inner).map { "sh(wpkh(\($0)))" }
+            case 401: return key(inner).map { "sh(wsh(\($0)))" }
+            case 303: return key(script).map { "sh(\($0))" }
+            default: return nil
+            }
+        default:
+            return nil
+        }
+    }
+
+    /// Eight hex digits, leading zeros kept: a fingerprint is 4 bytes, not a number.
+    static func fingerprintHex(_ fingerprint: UInt32) -> String {
+        String(format: "%08x", fingerprint)
+    }
+
+    /// Every hdkey in a UR's CBOR, however deeply it's nested in scripts.
+    static func hdkeys(in cbor: CBOR) -> [HDKey_] {
+        switch cbor {
+        case .tagged(.hdKey, _):
+            return (try? HDKey_(taggedCBOR: cbor)).map { [$0] } ?? []
+        case .tagged(_, let inner):
+            return hdkeys(in: inner)
+        case .array(let items):
+            return items.flatMap { hdkeys(in: $0) }
+        case .map(let map):
+            return map.flatMap { hdkeys(in: $0.1) }
+        default:
+            return []
+        }
+    }
+
+    /// A key alone has no master fingerprint to fall back on, so one whose origin gives its own
+    /// fingerprint can't be imported correctly.
+    static let originNamesItselfError = "This QR gives the key's own fingerprint where its master key's should be, so a wallet made from it couldn't sign. Export the account from your signer for Sparrow or Keystone instead (an account QR), or import its output descriptor."
+
     static func parseHdkey(urString: String) -> (descriptors: [String]?, error: String?) {
         var descriptor:[String]?
         guard let ur = try? UR(urString: urString) else { return ((nil, "Unable to convert string to UR."))}
         let decodedCbor = ur.cbor
         guard let hdkey = try? HDKey_.init(cbor: decodedCbor) else { return ((nil, "Unable to init hdkey from deocedCbor"))}
         guard let origin = hdkey.origin else { return ((nil, "Unable to get origin from hdkey."))}
+        guard !hdkey.originNamesItself else { return (nil, originNamesItselfError) }
         
         let path = origin.description
                         
